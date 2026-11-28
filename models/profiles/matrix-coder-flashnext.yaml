@@ -62,9 +62,10 @@ compatible_modes:
 
 notes:
   - "Requires stopping the vLLM daily driver (port 8000 + ~69 GB VRAM) before launch — `model-manager experiment start` does this"
-  - "QSA sparse-attention at LONG context still unverified (short-context 2026-11-14 run was fine) — the 4x196K concurrent decode test in Phase 5 is the check; a dense fallback collapses throughput (KV-read dominated)"
+  - "2026-11-28 x8 run: short ctx 292.1 tok/s (x16 parity — no x8 delta), but long ctx FAILED — VRAM wall (70.6/71.1 GB) made llama.cpp auto-shrink slot ctx to ~46k x 4 (the 196608 x 4 never materialized); needle test ERRORed. The llama.cpp path cannot deliver 2 x 200K on this hardware."
+  - "QSA sparse-attention at LONG context still unverified — the check now runs under Strata (Experiment 10, experiment-qwen38-flash-next-strata): QSA probe 32K→229K ctx + 2 x 200K concurrent decode; a dense fallback collapses throughput (KV-read dominated)"
   - "PCIe x8 watch-item: ~34 GB weights RAM-resident; the Phase 0b x16 baseline isolates
-    the x8 delta (both cards drop to x8 per mobo manual)"
+    the x8 delta (both cards drop to x8 per mobo manual) — measured 2026-11-28: no short-ctx delta"
   - "Promotion path: Phase 5 (QNF experiment) → if it wins, this becomes the `daily`
     profile and matrix-coder (vLLM) is archived"
   - "Pre-download DONE 2026-10-31 (IQ4_XS 3 shards + mmproj, byte-verified 2026-11-13)"

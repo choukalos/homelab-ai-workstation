@@ -1,6 +1,6 @@
 # Add Card Plan — RTX 4000 Blackwell (24 GB) → Matrix as GPU 1
 
-> **Status: IN PROGRESS — card installed 2026-11-14; Phases 1–4 + 6 + 7 DONE; Phase 5 (QNF daily experiment) pending — config decided 2026-11-28 (4 × 196K with vision, commit `861b299`); x8 run + promotion decision outstanding (needs the Chuck-scheduled agent-down window).**
+> **Status: IN PROGRESS — card installed 2026-11-14; Phases 1–4 + 6 + 7 DONE; Phase 5 (QNF daily experiment) in flight — llama.cpp x8 run 2026-11-28 (short ctx 292 tok/s ≈ x16 baseline; long ctx FAILED: server auto-shrank to ~46k ctx × 4, VRAM wall) → **pivot to Strata (Experiment 10, 2026-11-28)**: compose + profile + fixed bench in place; pre-download + first launch + promotion decision outstanding (needs the Chuck-scheduled agent-down window).**
 > Created 2026-11-13. Owners: **Chuck** (hardware actions, §5) · **agent** (phases, §6).
 > Companion docs: `docs/matrix_inventory.md`, `EXPERIMENTS_RESULTS.md` (Exp 7/8),
 > `media-pipeline/wan_shots_todo.md`, `docs/matrix_media_pipeline_api.md` §6.
@@ -367,10 +367,37 @@ candidate) *before* install. If good → proceed with confidence.
 > 4 × 196K is the first QNF config that fits with margin AND vision (VRAM
 > ~68-69/72 GB, RAM ~50/62 GB). Compose + profile updated to match (also:
 > `server-cuda` image — the plain `server` tag is CPU-only; host model path).
-> The x8 run itself is still pending (agent-down window).
-- [ ] Flash-Next experiment (IQ4_XS; IQ3_S fallback) at 2 × 256K → 4 × 256K **at x8**;
+>
+> **llama.cpp x8 run — DONE 2026-11-28 (14:43–15:43 window), PARTIAL RESULT:**
+> short context **292.1 tok/s** (x16 parity — the x8 downgrade did not hurt
+> short-ctx decode), TTFT 45.3/58.0 ms, stress 80/80 @ 0.838 s/req
+> (`data/benchmarks/results/20261128_151110/`). **Long context FAILED**: the
+> ~445K-char needle test ERRORed because the server ran at **~46k ctx × 4 slots,
+> not the configured 196608 × 4** — VRAM was at 70.6/71.1 GB (IQ4_XS 97.7 GB
+> weights + 4 × 196K k8v4 KV + mmproj does not fit the 72 GB card) and
+> llama.cpp auto-shrank the slot ctx. The follow-up `daily_candidate_bench.sh`
+> run produced garbage QSA numbers (server wedged / ctx overflow; the script
+> counted 10-word error bodies as tokens and crashed on a str→int bug) —
+> **script fixed 2026-11-28** (proper SSE parsing + error detection via
+> `scripts/bench_sse.py`, `--n256k-ctx` flag; verified against mock servers).
+> **Conclusion: the llama.cpp path cannot deliver 2 × 200K on this hardware.**
+>
+> **PIVOT (2026-11-28): Strata (Experiment 10)** — inference engine purpose-built
+> for QNF on consumer hardware: experts pinned in RAM, PLE table on the SSD
+> (read-only), KV in VRAM (k8v4, offloadable). 2 × 200K = ~4.6 GB KV → fits the
+> 72 GB card easily at PARALLEL=4; IQ3_XXS (43 GB experts) fits the 62 GB RAM
+> (NVFP4 would need a 128 GB RAM bump — not required for the stated
+> requirement). Artifacts: `compose/experiments/qwen38-flash-next-strata.yml`,
+> `models/profiles/experiment-qwen38-flash-next-strata.yaml`, full write-up in
+> `EXPERIMENTS_RESULTS.md` (Experiment 10).
+- [x] Flash-Next experiment (IQ4_XS; IQ3_S fallback) at 2 × 256K → 4 × 256K **at x8**;
       **compare directly to the Phase 0b x16 baseline** → the x8 delta is measured,
       not estimated. Full benchmark vs the bumped 27B.
+      **DONE (partial) 2026-11-28 — llama.cpp path exhausted** (see note above):
+      x8 delta measured (292.1 vs 291.4 tok/s short ctx — no delta); long-context
+      concurrent decode unachievable under llama.cpp (VRAM wall → ctx auto-shrink).
+      Continues via Strata (Experiment 10): 2 × 200K at PARALLEL=4, QSA probe at
+      32K→229K ctx, bench + needle test pending.
 - [ ] Decision: promote QNF to `daily` (profile + mode + LiteLLM alias unchanged) or
       keep the bumped 27B. Archive the loser to `state/experiment_archive.md`.
 - [x] **Note (not a blocker): daily model settled** — Phase 6 is technically

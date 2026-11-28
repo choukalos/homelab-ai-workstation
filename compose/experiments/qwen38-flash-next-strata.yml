@@ -1,0 +1,89 @@
+# Experiment 10: Qwen3.8-Flash-Next via STRATA (pivot from the llama.cpp x8 run)
+# Profile: models/profiles/experiment-qwen38-flash-next-strata.yaml
+#
+# Why Strata (2026-11-28): the llama.cpp run of the IQ4_XS GGUF hit the VRAM wall
+# (70.6/71.1 GB) and auto-shrank per-slot ctx to ~46k x 4 (the intended 196608 x 4
+# never materialized); the long-context needle test ERRORed. Strata is an
+# inference engine purpose-built for Qwen3.8-Flash-Next on consumer hardware
+# (github.com/Niko1221/Strata, MIT, v0.2.2x):
+#   GPU  : attention + GDN + shared experts + KV cache + hot expert cache
+#   RAM  : ALL 24,576 routed experts pinned (CPU computes cold experts in parallel)
+#   SSD  : the 51B n-gram PLE lookup table, read-only, a few rows per token via the
+#          OS page cache (NOT pinned — reclaimable)
+# KV cache: int8 / q4_0 / k8v4 / fp16; `--kv-resident N` offloads all but N tokens
+# of KV from VRAM to RAM. So the 2 x 200K requirement (400K tokens of KV) is
+# ~4.6 GB at k8v4 — trivial for the 72 GB card. Concurrency: PARALLEL 1-8.
+#
+# Model: Swift-1.5 IQ3_XXS (UkisAI GSQ-RCO) — 43 GB experts pinned in RAM
+#   + ~6 GB other = ~49 GB RAM. Fits the 62 GB host with the media pipeline
+#   stopped + Ollama unloaded (model-manager does both). IQ3_S (50 GB experts)
+#   is at the wall; NVFP4 (63 GB experts) needs a RAM bump to 128 GB.
+#   Quality: IQ3_XXS = "great" (87.3% top-1 match with Q8_0); IQ2_XS = "better".
+#
+# ⚠️ Pre-download (~76 GB) before first launch:
+#   huggingface-cli download ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF \
+#     --include "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-*" \
+#     --local-dir /home/chuck/data/models/gguf/strata-swift-iq3xxs
+#   (shard 1 = experts 39.8 GB, shard 2 = PLE table 36.2 GB; the MTP draft layer
+#    ~6 GB + vision reader ~0.9 GB are fetched by the container on first launch)
+#
+# ⚠️ Model name (matrix-coder contract): Strata serves any model name in
+#    non-strict mode (default), so `qwen38-27b` requests work out of the box.
+#    To make /v1/models LIST `qwen38-27b` (health checks + wait_healthy), add
+#    the alias to the run config after first launch:
+#      docker exec qwen38-flash-next-strata python3 -c "
+#        import json, glob
+#        for p in glob.glob('/data/install/strata-*.json'):
+#            cfg = json.load(open(p)); cfg['aliases'] = ['qwen38-27b']
+#            json.dump(cfg, open(p, 'w'), indent=2); print('updated', p)"
+#      docker restart qwen38-flash-next-strata
+#      curl -s http://localhost:8000/v1/models | grep qwen38-27b   # verify
+#    (if a later launch drops the alias, repeat — the launcher may rewrite the
+#    run config; the API still serves qwen38-27b either way, only the listing
+#    changes)
+#
+# ⚠️ API key: the Thor LiteLLM contract sends `Bearer unused` — set API_KEY=unused
+#    to match (Strata requires a key; it's checked, not validated).
+#
+# ⚠️ Same launch preconditions as the other experiments (model-manager handles
+#    them): stop the vLLM daily driver, stop the media pipeline + ComfyUI,
+#    unload Ollama models. Only ONE experiment at a time.
+#
+# Rollback: model-manager mode rollback (restores the vLLM daily driver).
+
+services:
+  qwen38-flash-next-strata:
+    image: ghcr.io/niko1221/strata:0.2.23-cuda13   # driver 580+; host has 595.91.07
+    container_name: qwen38-flash-next-strata
+    restart: "no"
+    ipc: host
+    shm_size: 2gb
+    ulimits:
+      memlock: { soft: -1, hard: -1 }   # the engine pins tens of GB of RAM
+    stop_grace_period: 2m               # the model drains and unloads on docker stop
+    ports:
+      - "8000:8080"                     # matrix-coder contract = :8000
+    environment:
+      - FAMILY=swift                    # Swift-1.5 family (shorter thinking than the originals)
+      - MODEL=IQ3_XXS
+      - MODEL_PATH=/models              # pre-downloaded GGUFs — nothing fetched for the model itself
+      - KV=k8v4                         # INT8 keys + rotated Q4_0 values: 23% less KV memory
+      - PARALLEL=4                      # 4 concurrent sessions (requirement: >= 2 x 200K)
+      - CONTEXT=256k                    # native 262144
+      - DRAFTING=auto                   # MTP drafting (auto: on when the card fits)
+      - VISION=on                       # Phase 5 config decision keeps vision (~1.1 GB VRAM on 24GB+ cards)
+      - API_KEY=unused                  # matches the Thor LiteLLM contract (Bearer unused)
+      - BIND=0.0.0.0
+    volumes:
+      - strata-data:/data               # presets, tuning, key, MTP/vision downloads. Survives image updates.
+      - /home/chuck/data/models/gguf/strata-swift-iq3xxs:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]         # GPU 0: RTX PRO 5000 72 GB
+              capabilities: [gpu]
+
+volumes:
+  strata-data:

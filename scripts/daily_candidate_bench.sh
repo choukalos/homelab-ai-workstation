@@ -22,9 +22,22 @@
 #   --endpoint URL    OpenAI-compatible base (default http://localhost:8000/v1)
 #   --model ID        Model id (default: first from /models)
 #   --ctx LIST        Comma-sep context sizes for the QSA probe (default 32768,65536,131072,229376)
-#   --n256k N         N concurrent 256K sessions for the concurrency test (default 2)
+#   --n256k N         N concurrent full-context sessions for the concurrency test (default 2)
+#   --n256k-ctx N     Per-session context for the concurrency test (default 262144).
+#                     Use the server's ACTUAL slot ctx (server log /v1/models) — a prompt
+#                     larger than the slot ctx just fails every session.
 #   --delegate        Also run scripts/benchmark.sh (standard categories)
 #   --help            Show this help
+#
+# 2026-11-28 fixes:
+#   * N x 256K section crashed with `TypeError: 'str' object cannot be interpreted
+#     as an integer` — n was passed to range() uncast.
+#   * Both sections now use scripts/bench_sse.py: they check the HTTP status and the
+#     SSE body, so a rejected/wedged server reports FAILED runs instead of fake
+#     "2.8M tok/s, QSA GOOD sign" numbers (that's what the 15:32 QNF run produced —
+#     every probe was an instant 10-word error response counted as tokens).
+#   * Token counts come from usage.completion_tokens when the server sends it
+#     (word-count fallback is flagged); reasoning_content is counted.
 #
 # Output: data/benchmarks/daily_candidate/<label>_<timestamp>/  (summary.json + report.md)
 
@@ -37,8 +50,10 @@ MODEL=""
 LABEL=""
 CTX_LIST="32768,65536,131072,229376"
 N256K=2
+N256K_CTX=262144
 DELEGATE=0
 DECODE_TOKENS=256
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 GREEN='\033[0;32m'; CYAN='\033[0;36m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
 section() { echo -e "\n${CYAN}=== $1 ===${NC}"; }
@@ -54,6 +69,7 @@ while [[ $# -gt 0 ]]; do
     --model)    MODEL="$2"; shift 2 ;;
     --ctx)      CTX_LIST="$2"; shift 2 ;;
     --n256k)    N256K="$2"; shift 2 ;;
+    --n256k-ctx) N256K_CTX="$2"; shift 2 ;;
     --delegate) DELEGATE=1; shift ;;
     --help)     head -30 "$0" | tail -28; exit 0 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
@@ -94,68 +110,46 @@ ok "Endpoint responding"
 section "QSA Context-Scaling Probe (decode tok/s vs context length)"
 info "Contexts: $CTX_LIST   decode tokens/run: $DECODE_TOKENS"
 
-python3 - "$ENDPOINT" "$MODEL" "$CTX_LIST" "$DECODE_TOKENS" "$OUT_DIR" <<'PYEOF'
-import sys, json, time, statistics, requests
+python3 - "$SCRIPT_DIR" "$ENDPOINT" "$MODEL" "$CTX_LIST" "$DECODE_TOKENS" "$OUT_DIR" <<'PYEOF'
+import sys, json
+sys.path.insert(0, sys.argv[1])
+from bench_sse import stream_chat, filler_prompt
 
-endpoint, model, ctx_list, decode_tokens, out_dir = sys.argv[1:6]
+script_dir, endpoint, model, ctx_list, decode_tokens, out_dir = sys.argv[1:7]
 ctx_sizes = [int(c) for c in ctx_list.split(",")]
-chat = f"{endpoint}/chat/completions"
-
-# Build a deterministic filler of ~N tokens (~4 chars/token). Repeating a varied
-# sentence keeps it tokenizable and avoids degenerate repetition penalties.
-def filler(tokens):
-    base = "The quick brown fox jumps over the lazy dog near the riverbank at dawn. "
-    per = len(base.split())  # ~13 words ~ 16 tokens
-    reps = max(1, int(tokens / per))
-    return (base * reps)[: int(tokens * 4)]
 
 results = []
 for ctx in ctx_sizes:
-    prompt = filler(ctx) + "\n\nIn one short sentence, summarize the mood of the text above."
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": decode_tokens,
-        "temperature": 0.0,
-        "stream": True,
-    }
-    ttft_ms = None
-    tps = None
-    t0 = time.perf_counter()
-    first = None
-    n_tokens = 0
-    try:
-        with requests.post(chat, json=payload, timeout=900, stream=True) as r:
-            buf = ""
-            for chunk in r.iter_content(chunk_size=512):
-                if not chunk:
-                    continue
-                if first is None:
-                    first = time.perf_counter()
-                    ttft_ms = (first - t0) * 1000
-                buf += chunk.decode("utf-8", "replace")
-                n_tokens = len(buf.split())  # rough token count
-        total = time.perf_counter() - t0
-        if first is not None and n_tokens > 0:
-            decode_s = total - (first - t0)
-            if decode_s > 0:
-                tps = n_tokens / decode_s
-    except Exception as e:
-        print(f"  ctx={ctx}: FAILED {e}", file=sys.stderr)
-
+    prompt = filler_prompt(ctx, "In one short sentence, summarize the mood of the text above.")
+    r = stream_chat(endpoint, model, [{"role": "user", "content": prompt}],
+                    max_tokens=decode_tokens, timeout=900)
+    if not r["ok"]:
+        print(f"  ctx={ctx:>7,}: FAILED (HTTP {r['status']}): {(r['error'] or '')[:200]}")
+    else:
+        print(f"  ctx={ctx:>7,}  TTFT={r['ttft_ms']/1000:.1f}s  decode={r['decode_tps']:.1f} tok/s"
+              f"  (prompt={r['prompt_tokens'] or '?'} tok, out={r['completion_tokens'] or r['n_words']} tok)"
+              + ("" if r["token_count_exact"] else " [word-count fallback]"))
     results.append({
         "ctx_tokens": ctx,
-        "ttft_ms": round(ttft_ms, 1) if ttft_ms else None,
-        "decode_tps": round(tps, 2) if tps else None,
-        "out_tokens_approx": n_tokens,
+        "prompt_tokens_actual": r["prompt_tokens"],
+        "ok": r["ok"],
+        "error": (r["error"] or "")[:500] if not r["ok"] else None,
+        "ttft_ms": round(r["ttft_ms"], 1) if r["ttft_ms"] else None,
+        "decode_tps": round(r["decode_tps"], 2) if r["decode_tps"] else None,
+        "out_tokens": r["completion_tokens"] or r["n_words"],
+        "token_count_exact": r["token_count_exact"],
     })
-    print(f"  ctx={ctx:>7,}  TTFT={ttft_ms and round(ttft_ms)/1000:.1f}s  decode={tps and round(tps,1)} tok/s")
 
 with open(f"{out_dir}/qsa_probe.json", "w") as f:
     json.dump(results, f, indent=2)
 
-# QSA signal: compare tok/s at the smallest vs largest context.
+# QSA signal: compare tok/s at the smallest vs largest context — but ONLY over
+# runs that actually succeeded. A wedged/overfull server must never masquerade
+# as a QSA pass (2026-11-28 incident: 5 failed probes reported "GOOD sign").
 good = [r for r in results if r["decode_tps"]]
+failed = [r for r in results if not r["ok"]]
+if failed:
+    print(f"\n  WARNING: {len(failed)}/{len(results)} probe runs FAILED — the QSA signal below is unreliable or absent.")
 if len(good) >= 2:
     first_tps = good[0]["decode_tps"]
     last_tps = good[-1]["decode_tps"]
@@ -167,66 +161,55 @@ if len(good) >= 2:
     else:
         print(f"  SIGNAL: tok/s drops to {ratio*100:.0f}% from {good[0]['ctx_tokens']:,} to {good[-1]['ctx_tokens']:,} ctx")
         print("  => consistent with DENSE attention fallback (KV-read dominated). Concern.")
+else:
+    print("\n  No usable probe runs — no QSA signal this time.")
 PYEOF
 
 # ============================================================
 # N x 256K CONCURRENCY
 # ============================================================
-section "N x 256K Concurrency (N=$N256K full-context sessions)"
+section "N x 256K Concurrency (N=$N256K x $N256K_CTX-token sessions)"
 
-python3 - "$ENDPOINT" "$MODEL" "$N256K" "$DECODE_TOKENS" "$OUT_DIR" <<'PYEOF'
-import sys, json, time, threading, statistics, requests
+python3 - "$SCRIPT_DIR" "$ENDPOINT" "$MODEL" "$N256K" "$N256K_CTX" "$DECODE_TOKENS" "$OUT_DIR" <<'PYEOF'
+import sys, json, time, threading, statistics
+sys.path.insert(0, sys.argv[1])
+from bench_sse import stream_chat, filler_prompt
 
-endpoint, model, n, decode_tokens, out_dir = sys.argv[1:6]
-ctx = 262144  # full context
-chat = f"{endpoint}/chat/completions"
+script_dir, endpoint, model, n, ctx, decode_tokens, out_dir = sys.argv[1:8]
+n = int(n)          # 2026-11-28: was range(str) -> TypeError
+ctx = int(ctx)
 
-def filler(tokens):
-    base = "The quick brown fox jumps over the lazy dog near the riverbank at dawn. "
-    per = 16
-    reps = max(1, int(tokens / per))
-    return (base * reps)[: int(tokens * 4)]
-
-prompt = filler(ctx - 512) + "\n\nIn one short sentence, summarize the mood."
-payload = {
-    "model": model,
-    "messages": [{"role": "user", "content": prompt}],
-    "max_tokens": decode_tokens,
-    "temperature": 0.0,
-    "stream": True,
-}
+prompt = filler_prompt(ctx - 512, "In one short sentence, summarize the mood.")
 
 results = {"per_session": [], "errors": 0}
 lock = threading.Lock()
 
 def run_session(idx):
-    t0 = time.perf_counter()
-    first = None
-    n_tok = 0
-    try:
-        with requests.post(chat, json=payload, timeout=1800, stream=True) as r:
-            buf = ""
-            for chunk in r.iter_content(chunk_size=512):
-                if not chunk:
-                    continue
-                if first is None:
-                    first = time.perf_counter()
-                buf += chunk.decode("utf-8", "replace")
-                n_tok = len(buf.split())
-        total = time.perf_counter() - t0
-        decode_s = total - (first - t0) if first else total
-        tps = (n_tok / decode_s) if (decode_s > 0 and n_tok) else None
-        with lock:
-            results["per_session"].append({
-                "session": idx,
-                "ttft_ms": round((first - t0) * 1000, 1) if first else None,
-                "decode_tps": round(tps, 2) if tps else None,
-                "out_tokens_approx": n_tok,
-            })
-    except Exception as e:
+    r = stream_chat(endpoint, model, [{"role": "user", "content": prompt}],
+                    max_tokens=decode_tokens, timeout=1800)
+    if not r["ok"]:
         with lock:
             results["errors"] += 1
-        print(f"  session {idx}: FAILED {e}", file=sys.stderr)
+        print(f"  session {idx}: FAILED (HTTP {r['status']}): {(r['error'] or '')[:200]}", file=sys.stderr)
+        with lock:
+            results["per_session"].append({
+                "session": idx, "ok": False,
+                "error": (r["error"] or "")[:300],
+                "prompt_tokens_actual": r["prompt_tokens"],
+                "ttft_ms": None, "decode_tps": None, "out_tokens": 0,
+            })
+        return
+    with lock:
+        results["per_session"].append({
+            "session": idx,
+            "ok": True,
+            "prompt_tokens_actual": r["prompt_tokens"],
+            "ttft_ms": round(r["ttft_ms"], 1) if r["ttft_ms"] else None,
+            "decode_tps": round(r["decode_tps"], 2) if r["decode_tps"] else None,
+            "out_tokens": r["completion_tokens"] or r["n_words"],
+            "token_count_exact": r["token_count_exact"],
+        })
+    print(f"  session {idx}: TTFT={r['ttft_ms']/1000:.1f}s decode={r['decode_tps']:.1f} tok/s (out={r['completion_tokens'] or r['n_words']})")
 
 t_start = time.perf_counter()
 threads = [threading.Thread(target=run_session, args=(i,)) for i in range(n)]
@@ -242,7 +225,7 @@ summary = {
     "errors": results["errors"],
     "per_session_tps_mean": round(statistics.mean([s["decode_tps"] for s in ok_sessions]), 2) if ok_sessions else None,
     "per_session_tps_min": round(min([s["decode_tps"] for s in ok_sessions]), 2) if ok_sessions else None,
-    "aggregate_tps": round(sum([s["out_tokens_approx"] for s in ok_sessions]) / wall, 1) if ok_sessions and wall else None,
+    "aggregate_tps": round(sum([s["out_tokens"] for s in ok_sessions]) / wall, 1) if ok_sessions and wall else None,
     "per_session": results["per_session"],
 }
 with open(f"{out_dir}/n256k.json", "w") as f:

@@ -1,5 +1,108 @@
 # Experiment Results
 
+## ⏳ Experiment 10: Qwen3.8-Flash-Next via Strata (2026-11-28) — PIVOT from the llama.cpp x8 run
+
+**Status: OPEN — compose + profile in place (`compose/experiments/qwen38-flash-next-strata.yml`,
+`models/profiles/experiment-qwen38-flash-next-strata.yaml`), bench script fixed, pre-download +
+first launch pending (agent-down window).**
+
+### 2026-11-28 — the llama.cpp x8 run (Phase 5, first attempt)
+
+Window 14:43–15:43 UTC (switch log): `qwen-coder` → `experiment-qwen38-flash-next-gguf`
+(IQ4_XS, `--ctx-size 196608 --parallel 4`) → `qwen-coder`.
+
+- **Short context: 292.0 tok/s** (512 tok × 20, `data/benchmarks/results/20261128_151104/`) —
+  **at parity with the Phase 0b x16 baseline (291.4 tok/s)**: the PCIe x8 downgrade did not
+  hurt short-context decode (expert reads served from the GPU-resident weights).
+- **Long context: FAILED.** The ~445K-char needle test (≈110K+ tokens) ERRORed — the server's
+  actual per-slot context was **~46K, not the configured 196608**: VRAM was at 70.6/71.1 GB
+  before the bench (IQ4_XS 97.7 GB weights + 4 × 196K k8v4 KV + mmproj does not fit the 72 GB
+  card), so llama.cpp auto-shrank the slot ctx. The intended 4 × 196K config never materialized.
+- `daily_candidate_bench.sh` (15:32) then produced **garbage QSA numbers** ("2.8M tok/s, TTFT
+  0.0s, GOOD sign") — every probe was an instant 10-word error response (wedged slots / ctx
+  overflow) counted as tokens. **Root causes fixed 2026-11-28:**
+  1. `N x 256K` section crashed with `TypeError: 'str' object cannot be interpreted as an
+     integer` (`n` passed to `range()` uncast) — fixed.
+  2. Both sections now use `scripts/bench_sse.py`: HTTP status + SSE body checked (a rejected
+     server reports FAILED runs, never fake tok/s), token counts from `usage.completion_tokens`
+     (word-count fallback flagged), `reasoning_content` counted, `iter_lines()` parsing (a
+     chunk-size socket read overstates TTFT on slow-streaming servers). Verified against mock
+     servers (success + failure paths).
+  3. New `--n256k-ctx` flag: the concurrency test's per-session ctx (default 262144) — set it to
+     the server's ACTUAL slot ctx.
+
+**Conclusion: the llama.cpp path cannot deliver the 2 × 200K requirement on this hardware**
+(VRAM wall → ctx auto-shrink; the 97.7 GB IQ4_XS quant simply does not fit with 4-way
+long-context KV). Pivoting to **Strata**.
+
+### Strata — what it is and why it fits
+
+Strata (github.com/Niko1221/Strata, MIT, v0.2.2x) is an inference engine purpose-built for
+Qwen3.8-Flash-Next on consumer hardware — the "SSD offload, read-only" design:
+
+| Tier | Holds | Notes |
+|---|---|---|
+| GPU (72 GB) | attention + GDN + shared experts + **KV cache** + hot expert cache | KV quantizable (`int8`/`q4_0`/`k8v4`/`fp16`); `--kv-resident N` offloads all but N tokens of KV to RAM |
+| RAM (pinned) | **all 24,576 routed experts** | CPU computes cold experts in parallel (AVX2/AVX-512); the 72 GB card's expert cache covers most of the set → decode mostly GPU-served |
+| SSD (read-only) | the 51B n-gram **PLE lookup table** | a few rows per token via the OS page cache — NOT pinned, reclaimable |
+
+**The 2 × 200K requirement is not the hard part**: 400K KV tokens × ~11.5 KB (k8v4) ≈
+**4.6 GB of VRAM** — trivial for the 72 GB card, even at PARALLEL=4. **RAM is the binding
+constraint** (62 GB host):
+
+| Quant (Swift 1.5) | Experts in RAM | Total RAM | Fits 62 GB? |
+|---|---|---|---|
+| IQ2_XS | 35.5 GB | ~41.5 GB | ✅ comfortable |
+| **IQ3_XXS (chosen)** | 43 GB | ~49 GB | ✅ with media pipe stopped + Ollama unloaded |
+| IQ3_S | 50 GB | ~54.8 GB | ⚠️ at the wall |
+| NVFP4 | 63 GB | ~69 GB | ❌ needs a 128 GB RAM bump |
+
+**No RAM bump is required for the stated requirement.** A 128 GB upgrade would unlock the
+NVFP4 tier (93.6% top-1 match with Q8_0, 177–191 tok/s on the 5090 anchor) — optional, not
+blocking. (Q2_0 is excluded: needs AVX-512, the 265KF has AVX2 only.)
+
+### Config (IQ3_XXS Swift 1.5, first launch)
+
+- Image `ghcr.io/niko1221/strata:0.2.23-cuda13` (driver 580+; host 595.91.07), GPU 0, port
+  8000:8080, `API_KEY=unused` (Thor LiteLLM contract), `KV=k8v4`, `PARALLEL=4`,
+  `CONTEXT=256k`, `DRAFTING=auto` (MTP), `VISION=on` (Phase 5 decision keeps vision).
+- **Pre-download (~76 GB):** `huggingface-cli download
+  ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF --include
+  "Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-*" --local-dir
+  /home/chuck/data/models/gguf/strata-swift-iq3xxs` (shard 1 = 39.8 GB experts, shard 2 =
+  36.2 GB PLE table); the MTP draft layer (~6 GB) + vision reader (~0.9 GB) are fetched by the
+  container on first launch.
+- **Model name:** Strata serves any model name in non-strict mode (default) → `qwen38-27b`
+  requests work out of the box; the `/v1/models` listing needs the `aliases` runbook step
+  (compose header) for the health checks.
+- **Launch:** `model-manager experiment start --profile experiment-qwen38-flash-next-strata`
+  (stops the vLLM daily driver + media pipeline, unloads Ollama — same preconditions as the
+  other experiments). **Rollback:** `model-manager mode rollback`.
+
+### Bench plan (once up)
+
+```
+scripts/daily_candidate_bench.sh --label strata-iq3xxs \
+  --ctx 32768,65536,131072,229376 --n256k 2 --n256k-ctx 200000
+```
+
+- QSA probe: tok/s flat across 32K→229K ctx ⇒ QSA sparse attention holds at long context
+  (the #1 unknown — the llama.cpp run could not test it).
+- Concurrency: 2 × 200K sessions (the stated requirement); PARALLEL=4 allows 4 × 200K.
+- Compare to: Phase 0b x16 baseline (291.4 tok/s short ctx), the 2026-11-28 x8 llama.cpp run
+  (292.0 tok/s short ctx), and the NVFP4 27B baseline (123.95 tok/s).
+
+### Open items
+
+- [ ] Pre-download the 76 GB IQ3_XXS shards (host, HF token)
+- [ ] First launch + aliases runbook + /v1/models verify
+- [ ] Bench run (above) + long-context needle test
+- [ ] Quality pass (coding agent work, tool-calling, vision) vs the IQ4_XS short-context 4/5
+- [ ] Decision: promote Strata-QNF to `daily` (profile + mode + LiteLLM alias unchanged) or
+      keep the bumped NVFP4 27B; archive the loser to `state/experiment_archive.md`
+
+---
+
 ## Experiment 9 (CLOSED, 2026-11-27): Inkling-2-Mini — Thinking Machines
 
 > Status: **CLOSED 2026-11-27 without running** — the model is running on the M1

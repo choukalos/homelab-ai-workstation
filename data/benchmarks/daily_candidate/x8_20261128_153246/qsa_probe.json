@@ -1,0 +1,32 @@
+[
+  {
+    "ctx_tokens": 4096,
+    "ttft_ms": 11.3,
+    "decode_tps": 2759380.61,
+    "out_tokens_approx": 10
+  },
+  {
+    "ctx_tokens": 8192,
+    "ttft_ms": 6.3,
+    "decode_tps": 3071254.67,
+    "out_tokens_approx": 10
+  },
+  {
+    "ctx_tokens": 16384,
+    "ttft_ms": 10.2,
+    "decode_tps": 3611416.45,
+    "out_tokens_approx": 10
+  },
+  {
+    "ctx_tokens": 32768,
+    "ttft_ms": 19.4,
+    "decode_tps": 3222688.27,
+    "out_tokens_approx": 10
+  },
+  {
+    "ctx_tokens": 45056,
+    "ttft_ms": 26.6,
+    "decode_tps": 3448275.56,
+    "out_tokens_approx": 10
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "ttft_ms_mean": 45.29,
+  "ttft_ms_median": 44.36,
+  "ttft_ms_p95": 57.98,
+  "ttft_ms_min": 43.32,
+  "ttft_ms_max": 57.98,
+  "total_ms_mean": 46.28,
+  "total_ms_median": 45.37,
+  "total_runs": 20
+}

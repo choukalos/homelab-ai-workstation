@@ -1,0 +1,38 @@
+{
+  "label": "x8",
+  "endpoint": "http://localhost:8000/v1",
+  "model": "qwen38-27b",
+  "qsa_probe": [
+    {
+      "ctx_tokens": 4096,
+      "ttft_ms": 11.3,
+      "decode_tps": 2759380.61,
+      "out_tokens_approx": 10
+    },
+    {
+      "ctx_tokens": 8192,
+      "ttft_ms": 6.3,
+      "decode_tps": 3071254.67,
+      "out_tokens_approx": 10
+    },
+    {
+      "ctx_tokens": 16384,
+      "ttft_ms": 10.2,
+      "decode_tps": 3611416.45,
+      "out_tokens_approx": 10
+    },
+    {
+      "ctx_tokens": 32768,
+      "ttft_ms": 19.4,
+      "decode_tps": 3222688.27,
+      "out_tokens_approx": 10
+    },
+    {
+      "ctx_tokens": 45056,
+      "ttft_ms": 26.6,
+      "decode_tps": 3448275.56,
+      "out_tokens_approx": 10
+    }
+  ],
+  "pcie": "index, name, pcie.link.gen.current, pcie.link.width.current\n0, NVIDIA RTX PRO 5000 72GB Blackwell, 1, 8\n1, NVIDIA RTX PRO 4000 Blackwell, 1, 8"
+}
