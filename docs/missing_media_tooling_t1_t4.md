@@ -287,19 +287,45 @@ pass proves inadequate or if chuck wants it in the pipeline for other clients.
 | `media-pipeline/server.py` | New flow functions (`flow_montage_image`, `flow_upscale_image`, `flow_separate_stems`), new endpoints (`POST /montage_image`, `POST /upscale_image`, `POST /separate_stems`), FLOW_MAP registration, /health features + `music_max_duration_s`, /music duration cap validation, `MUSIC_MAX_DURATION_S` constant, WORKER_PY entry |
 | `media-pipeline/workflows.py` | New workflow builders (`upscale_image_ultrasharp`, `upscale_image_seedvr2`) |
 | `media-pipeline/workers/separate_stems_worker.py` | New demucs worker script |
-| `media-pipeline/test_t1_t4.py` | Pytest test suite (45 checks) |
+| `media-pipeline/test_t1_t4.py` | Pytest test suite (35 tests, incl. 2026-11-29 regression tests for the probe-flattening + filtergraph bugs) |
 | `media-pipeline/verify_t1_t4.py` | Standalone verification script (no deps) |
 | `docs/missing_media_tooling_t1_t4.md` | This documentation |
 
-## Deployment
+## Deployment (completed 2026-11-29)
 
-1. Copy `workers/separate_stems_worker.py` to the host's
-   `/home/chuck/data/comfyui/run/media_workers/` directory.
-2. Rebuild the media-pipeline container: `model-manager rebuild media-pipeline`.
-3. Verify: `curl http://matrix:8189/health` → check `features` and
-   `music_max_duration_s`.
-4. Smoke test: submit a small job to each new endpoint and verify the job
-   completes and the output is correct.
+1. Copied `workers/separate_stems_worker.py` to the host's
+   `/home/chuck/data/comfyui/run/media_workers/` (world-readable; runs as the
+   `comfy` user via `WORKER_PY` → venv-transcribe, which has demucs 4.1.0 +
+   torch 2.11+cu128, CUDA available).
+2. Rebuilt + restarted the media-pipeline container:
+   `model-manager rebuild media-pipeline` (twice — once per regression fix).
+3. Verified: `curl http://matrix:8189/health` → `ok: true`, features include
+   `montage-image` / `upscale-image` / `separate-stems`,
+   `music_max_duration_s: 240`.
+4. Live smoke tests (all jobs `done`, outputs ffprobe-verified):
+   - T1 `POST /montage_image` 2×1 → 648×244 PNG (job 179cd85f78a1);
+     1×2 → 324×488 PNG (job c7b21816eef7)
+   - T2 `POST /upscale_image` a2, 320×240 → 256×192 (job ed6ca9925ea6)
+   - T3 `POST /separate_stems` 8 s wav → vocals.wav + accompaniment.wav,
+     both 8.000 s (job 422ff28b60bc)
+   - T4 `/health` cap advertised; `/music` rejects over-cap duration (400)
+
+### Regression fixes (found by live smoke testing, 2026-11-29)
+
+Static checks (45/45) missed two live bugs; both fixed + regression-tested:
+
+- **`2058620`** — the T1–T4 image/audio checks read `probe.get('streams')`,
+  a key `_probe_summary` never returns (it flattens the ffprobe JSON), so
+  every file failed `not an image`; fixed via `_probe_has_video_stream()` /
+  `_probe_has_audio_stream()` helpers. Same commit fixed `rows=1` grids
+  (`vstack=inputs=1` → ffmpeg `Numerical result out of range`).
+- **`8826ab1`** — the `cols=1` branch left the filtergraph with an empty
+  `;;` segment (ffmpeg `No such filter: ''`); single-column rows now pass
+  through a `null` filter.
+
+Known pre-existing issue (out of scope, flagged in `2058620`): the video
+`/montage` flow has the same latent `vstack=inputs=1` crash at n=2; default
+n=9 is unaffected.
 
 ## Rollback
 
