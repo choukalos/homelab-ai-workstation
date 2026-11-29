@@ -291,7 +291,7 @@ Notes:
   (no `job_id`, no queue) — the storyboard page renderer is CPU-only ffmpeg
   and pushes after render. Hydration restores open-up modes (dirs 777 /
   files 666) so comfy (uid 1024) can write pages/clips. Detail + gotchas:
-  `p0_creative_store_matrix_todo.md`.
+  the 2026-11-29 changelog entry below + `docs/matrix_backup.md` (mount).
 - **Production tools** (`/animatic`, `/extract_frame`, `/shots` `end_keyframe`,
   `/assemble` `lut`/`grain` — 2026-11-27, Films B2 — plan
   `media-pipeline/films_plan_matrix.md`): the AI-film production layer.

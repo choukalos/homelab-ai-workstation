@@ -9,12 +9,14 @@
 > project store is now **NAS-canonical** on the lego *workspace* share
 > (`//lego.local/workspace/creative-studio/projects/`) — `media_project_list`
 > reports the new `nas_root`; `media_project_get` shape unchanged; film flows
-> verified unchanged. **Thor-side follow-up:** `media_project_create` needs the
-> `kind` param passed through (REST accepts `film|comic|song|album|art|story|
-> presentation`; default `film`). Detail: `p0_creative_store_matrix_todo.md`.
-> ⚠️ **Source drift:** none of these tools are in the harness
-> `mcp/servers/media` (main) — the deployed image is ahead of the repo; reconcile
-> before the next mcp_media rebuild or the tools will be lost.**
+> verified unchanged. **Thor-side follow-up DONE (harness `760f1b8b`, 2026-11-29):**
+> `media_project_create` passes `kind` through (REST accepts `film|comic|song|album|art|story|
+> presentation`; default `film`) + per-kind approve gates. Detail:
+> `docs/matrix_media_pipeline_api.md` (store section + 2026-11-29 changelog).
+> **Source drift RESOLVED (2026-11-29):** all Films + P0 + T1–T4 tools are in the
+> harness `mcp/servers/media` (main) — `7eac583b` (Films tools), `9cfbd1e7`
+> (montage_image/upscale_image/separate_stems), `760f1b8b` (creative-store
+> pass-through) — the repo is at or ahead of the deployed image.**
 > Source of truth for `mcp_media`: `mcp/servers/media` in
 > [choukalos/homelab-ai-harness](https://github.com/choukalos/homelab-ai-harness) — **pull
 > current main first; never work from a cached copy.** Deployed container: thor `mcp_media`
