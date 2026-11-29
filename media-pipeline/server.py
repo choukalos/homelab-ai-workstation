@@ -11,6 +11,9 @@ Flows (each returns a job_id; poll GET /jobs/{id}):
   POST /music        prompt+lyrics -> song (ACE-Step 1.5)
   POST /sfx          video -> synced SFX bed (MMAudio)
   POST /upscale      video -> 1080p (A2=Ultrasharp fast | B=SeedVR2 quality)
+  POST /montage_image  N still images -> grid PNG (T1: comic panel QC / review)
+  POST /upscale_image  single image -> upscaled (T2: SeedVR2/4xUltrasharp stills)
+  POST /separate_stems  audio -> vocal/instrumental stems (T3: demucs)
   POST /assemble     shots+audio -> final mp4 (ffmpeg, CPU; object shots,
                       timestamped sfx list, vo_start, loudnorm — backward compatible)
   POST /trim         cut a clip to a time range (ffmpeg, CPU)
@@ -82,6 +85,7 @@ WORKER_PY = {
     "tts_worker.py": "/comfy/mnt/venvs/venv-tts/bin/python",
     "acestep_worker.py": "/comfy/mnt/ACE-Step-1.5/.venv/bin/python",
     "transcribe_worker.py": "/comfy/mnt/venvs/venv-transcribe/bin/python",
+    "separate_stems_worker.py": "/comfy/mnt/venvs/venv-transcribe/bin/python",
 }
 # Films B4: MuseTalk v1.5 lip-sync worker. The model stack (clone + venv +
 # weights + static ffmpeg) lives on the host at the b4 worker area, mounted
@@ -212,6 +216,12 @@ def resolve_lut(lut: str) -> Path:
 # a retry_after back-off hint (FIFO, no priority).
 MAX_CONCURRENT_JOBS = int(os.environ.get("MAX_CONCURRENT_JOBS", "1"))
 MAX_QUEUE_DEPTH = int(os.environ.get("MAX_QUEUE_DEPTH", "5"))
+
+# T4: ACE-Step music generation duration cap (seconds). Verified via audit
+# (thor's file T4 step 1). Env-overridable so the audit can update the cap
+# without a code change. Requests above this are rejected with a clean 400
+# (never silently truncated — M1 lesson: loud, never silent).
+MUSIC_MAX_DURATION_S = int(os.environ.get("MUSIC_MAX_DURATION_S", "240"))
 
 # M8 client file transfer / upload cap (read AFTER load_dotenv above)
 MEDIA_DL_SECRET = os.environ.get("MEDIA_DL_SECRET", "")
@@ -1741,6 +1751,192 @@ def flow_montage(payload: dict, jid: str):
             "timestamps": [round(t, 3) for t in times]}
 
 
+def flow_montage_image(payload: dict, jid: str):
+    """T1: still-image montage (contact sheet / review grid from N panel images).
+
+    Accepts a list of image paths (standard input semantics: GPU-host absolute,
+    run-dir-relative, or staging upload). Produces a grid PNG of rows×cols with
+    optional index labels (same style as media_qc_montage). n = 2..36.
+    Uses ffmpeg tile filter (no PIL dependency in the pipeline container).
+    """
+    import math
+    images = payload.get("images")
+    if not isinstance(images, list) or not images:
+        raise ValueError("images must be a non-empty list of paths")
+    n = len(images)
+    if not 2 <= n <= 36:
+        raise ValueError(f"images: 2..36 (got {n})")
+    cols = payload.get("cols")
+    rows = payload.get("rows")
+    if cols is not None:
+        cols = int(cols)
+        if cols < 1:
+            raise ValueError("cols must be >= 1")
+    if rows is not None:
+        rows = int(rows)
+        if rows < 1:
+            raise ValueError("rows must be >= 1")
+    if cols is None and rows is None:
+        cols = math.ceil(math.sqrt(n))
+        rows = math.ceil(n / cols)
+    elif cols is None:
+        cols = math.ceil(n / rows)
+    elif rows is None:
+        rows = math.ceil(n / cols)
+    total = cols * rows
+    if total < n:
+        raise ValueError(f"cols x rows = {total} < n = {n}")
+    cell_w = int(payload.get("width", 480))
+    cell_h = int(payload.get("height", 270))
+    label = bool(payload.get("label", True))
+    gutter = int(payload.get("gutter", 4))
+    job = JOB_DIR / jid
+    # Resolve all input images (standard input semantics)
+    resolved = []
+    for p in images:
+        src = _resolve_src(p)
+        # Validate it's an image (ffprobe check)
+        probe = _probe_summary(src)
+        if not any(s.get("codec_type") == "video" for s in probe.get("streams", [])):
+            raise ValueError(f"not an image: {p}")
+        resolved.append(src)
+    # Pad with black cells if needed
+    pad = total - n
+    pad_frames = []
+    for p in range(pad):
+        pf = job / f"mi_pad_{p:02d}.png"
+        run_ffmpeg(["-y", "-f", "lavfi", "-i", f"color=c=black:s={cell_w}x{cell_h}",
+                    "-frames:v", "1", to_container(pf)], timeout=60)
+        pad_frames.append(pf)
+    all_frames = resolved + pad_frames
+    # Per-frame: scale to cell size + optional index label + gutter padding;
+    # then hstack/vstack the rows.
+    # Gutter: each cell is padded by `gutter` px on the right and bottom
+    # (black), creating a uniform gap between cells.
+    parts = []
+    for i, f in enumerate(all_frames):
+        is_pad = i >= n
+        lbl = str(i) if (label and not is_pad) else ""
+        dt = (f",drawtext=text='{lbl}':x=8:y=8:fontsize=22:fontcolor=white"
+              f":box=1:boxcolor=black@0.6:boxborderw=6" if lbl else "")
+        if gutter > 0:
+            pad_f = (f",pad={cell_w + gutter}:{cell_h + gutter}:0:0:black"
+                     if not is_pad else
+                     f",pad={cell_w + gutter}:{cell_h + gutter}:0:0:black")
+        else:
+            pad_f = ""
+        parts.append(f"[{i}:v]scale={cell_w}:{cell_h}{dt}{pad_f}[v{i}]")
+    row_filters = []
+    for r in range(rows):
+        row_inputs = "".join(f"[v{r * cols + c}]" for c in range(cols))
+        row_filters.append(f"{row_inputs}hstack=inputs={cols}[row{r}]")
+    fc = ";".join(parts) + ";" + ";".join(row_filters) + ";" + \
+        "".join(f"[row{r}]" for r in range(rows)) + f"vstack=inputs={rows}[out]"
+    out = job / "montage_image.png"
+    inputs = []
+    for f in all_frames:
+        inputs += ["-i", to_container_any(f)]
+    run_ffmpeg(["-y"] + inputs +
+               ["-filter_complex", fc, "-map", "[out]", to_container(out)], timeout=600)
+    return {"image": str(out), "cells": n, "grid": f"{cols}x{rows}"}
+
+
+def flow_upscale_image(payload: dict, jid: str):
+    """T2: still-image upscaler (SeedVR2 quality / 4xUltrasharp fast).
+
+    Reuses the existing video-upscale ComfyUI models on a single still input.
+    The image is staged into ComfyUI's input dir, processed via the appropriate
+    pipeline, and the output is copied to the job dir.
+    """
+    src = _resolve_src(payload["image"])
+    probe = _probe_summary(src)
+    if not any(s.get("codec_type") == "video" for s in probe.get("streams", [])):
+        raise ValueError(f"not an image: {payload['image']}")
+    pipeline = payload.get("pipeline", "a2")
+    resolution = int(payload.get("resolution", 1080))
+    seed = int(payload.get("seed", 42))
+    noise_scale = float(payload.get("noise_scale", 0.0))
+    prefix = f"mp_{jid}_upimg"
+    # Stage the image into ComfyUI's input directory (always via docker cp,
+    # since the input is a GPU-host / run-dir-relative / staging path).
+    img_name = f"{jid}_input{src.suffix}"
+    r = subprocess.run(["docker", "cp", str(src), f"{CONTAINER}:/basedir/input/{img_name}"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f"stage image to comfy input failed: {r.stderr[-500:]}")
+    if pipeline == "b":
+        workflow = wf.upscale_image_seedvr2(img_name, resolution, noise_scale,
+                                            seed=seed, prefix=prefix)
+    elif pipeline == "a2":
+        # For a2, compute target dims preserving aspect ratio
+        streams = [s for s in probe.get("streams", []) if s.get("codec_type") == "video"]
+        if not streams:
+            raise ValueError("no video stream found (not an image?)")
+        sw = int(streams[0].get("width", 0))
+        sh = int(streams[0].get("height", 0))
+        if sw >= sh:
+            w, h = resolution, max(1, round(sh * resolution / sw / 2) * 2)
+        else:
+            h, w = resolution, max(1, round(sw * resolution / sh / 2) * 2)
+        workflow = wf.upscale_image_ultrasharp(img_name, w, h, prefix=prefix)
+    else:
+        raise ValueError(f"unknown pipeline {pipeline!r} (expected 'a2' or 'b')")
+    with GPU_LOCK:
+        res = cc.comfy_run(workflow, timeout=7200)
+    paths = copy_comfy_outputs(jid, res["outputs"], prefix)
+    if not paths:
+        raise RuntimeError("no image output found")
+    out_path = Path(paths[0])
+    # Get output dimensions
+    out_probe = _probe_summary(out_path)
+    out_streams = [s for s in out_probe.get("streams", []) if s.get("codec_type") == "video"]
+    width = int(out_streams[0].get("width", 0)) if out_streams else 0
+    height = int(out_streams[0].get("height", 0)) if out_streams else 0
+    return {"image": str(out_path), "width": width, "height": height}
+
+
+def flow_separate_stems(payload: dict, jid: str):
+    """T3: stem separation (demucs). Exposes the demucs model already in the
+    pipeline (used internally by the transcribe flow) as a first-class job.
+
+    Four-stem mode (default): vocals + accompaniment (drums+bass+other combined).
+    six_stems=true: vocals, drums, bass, other (four stems from demucs).
+    """
+    src = _resolve_src(payload["audio"])
+    probe = _probe_summary(src)
+    if not any(s.get("codec_type") == "audio" for s in probe.get("streams", [])):
+        raise ValueError(f"no audio track: {payload['audio']}")
+    model = payload.get("model", "htdemucs")
+    if model not in ("htdemucs", "htdemucs_ft"):
+        raise ValueError(f"model must be 'htdemucs' or 'htdemucs_ft' (got {model!r})")
+    six_stems = bool(payload.get("six_stems", False))
+    out_host = JOB_DIR / jid
+    out_container = f"{JOB_DIR_CONTAINER}/{jid}"
+    # Run demucs in the transcribe venv (which has demucs installed)
+    args = ["--path", to_container(src), "--out-dir", out_container,
+            "--model", model, "--six-stems", str(six_stems).lower()]
+    with GPU_LOCK:
+        _ensure_vram_headroom("transcribe", jid)  # demucs needs ~4 GiB VRAM
+        run_worker("separate_stems_worker.py", args, timeout=3600)
+    # Collect outputs
+    if six_stems:
+        stems = {}
+        for name in ("vocals", "drums", "bass", "other"):
+            p = out_host / "stems" / f"{name}.wav"
+            if not p.exists():
+                raise RuntimeError(f"expected stem missing: {p}")
+            stems[name] = str(p)
+        return stems
+    else:
+        vocals = out_host / "stems" / "vocals.wav"
+        accompaniment = out_host / "stems" / "accompaniment.wav"
+        if not vocals.exists():
+            raise RuntimeError(f"vocals stem missing: {vocals}")
+        if not accompaniment.exists():
+            raise RuntimeError(f"accompaniment stem missing: {accompaniment}")
+        return {"vocals": str(vocals), "accompaniment": str(accompaniment)}
+
+
 def flow_lipsync(payload: dict, jid: str):
     """Films B4: lip-sync (MuseTalk v1.5, dedicated GPU 1 worker container).
     video + wav (+ face_box optional [x1,y1,x2,y2]) -> clip with the lower
@@ -2056,6 +2252,9 @@ FLOW_MAP = {
     "extract_frame": flow_extract_frame,
     "qc_montage": flow_qc_montage,
     "montage": flow_montage,
+    "montage_image": flow_montage_image,
+    "upscale_image": flow_upscale_image,
+    "separate_stems": flow_separate_stems,
     "lipsync": flow_lipsync,
     "transcribe": flow_transcribe,
 }
@@ -2101,7 +2300,10 @@ def health():
         "features": ["assemble-duration-hold", "job-kill", "queue-summary",
                      "job-progress", "projects", "storyboard-pages",
                      "animatic", "extract-frame", "assemble-grade",
-                     "qc-montage", "montage", "lipsync"],
+                     "qc-montage", "montage", "lipsync",
+                     "montage-image", "upscale-image", "separate-stems"],
+        # T4: ACE-Step duration cap (verified via audit; env-overridable).
+        "music_max_duration_s": MUSIC_MAX_DURATION_S,
         "retention_days": MEDIA_JOB_RETENTION_DAYS,
         "retention_last_run": RETENTION_STATE["last_run"],
         "retention_last_deleted": RETENTION_STATE["last_deleted"],
@@ -2586,6 +2788,18 @@ def api_voices_delete(name: str):
 
 @app.post("/music")
 async def api_music(payload: dict):
+    # T4: duration cap validation (loud, never silent — M1 lesson).
+    dur = payload.get("duration", 30)
+    try:
+        dur = int(dur)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "duration must be an integer (seconds)")
+    if dur < 1:
+        raise HTTPException(400, "duration must be >= 1 second")
+    if dur > MUSIC_MAX_DURATION_S:
+        raise HTTPException(400,
+            f"duration {dur}s exceeds the verified ACE-Step cap of "
+            f"{MUSIC_MAX_DURATION_S}s (see /health music_max_duration_s)")
     with job_slot():
         jid = new_job("music", payload)
         enqueue_job(jid, "music", payload, {})
@@ -2750,6 +2964,72 @@ async def api_montage(payload: dict):
     with job_slot():
         jid = new_job("montage", payload)
         enqueue_job(jid, "montage", payload, {})
+    return {"job_id": jid}
+
+
+@app.post("/montage_image")
+async def api_montage_image(payload: dict):
+    """T1: still-image montage (contact sheet / review grid from N panel images).
+
+    Payload: {images: [<path>...], cols?: int, rows?: int, width?: int (480),
+    height?: int (270), label?: bool (true), gutter?: int (4), client?: str}
+    Returns: {job_id} (poll GET /jobs/{id} for {path, location, cells, grid}).
+    """
+    images = payload.get("images")
+    if not isinstance(images, list) or not images:
+        raise HTTPException(400, "images must be a non-empty list of paths")
+    n = len(images)
+    if not 2 <= n <= 36:
+        raise HTTPException(400, f"images: 2..36 (got {n})")
+    with job_slot():
+        jid = new_job("montage_image", payload)
+        enqueue_job(jid, "montage_image", payload, {})
+    return {"job_id": jid}
+
+
+@app.post("/upscale_image")
+async def api_upscale_image(payload: dict):
+    """T2: still-image upscaler (SeedVR2 quality / 4xUltrasharp fast).
+
+    Payload: {image: <path>, resolution?: int (1080), pipeline?: 'a2'|'b',
+    noise_scale?: float, seed?: int, client?: str}
+    Returns: {job_id} (poll GET /jobs/{id} for {path, location, width, height}).
+    """
+    if "image" not in payload:
+        raise HTTPException(400, "image is required")
+    pipeline = payload.get("pipeline", "a2")
+    if pipeline not in ("a2", "b"):
+        raise HTTPException(400, "pipeline must be 'a2' (4xUltrasharp) or 'b' (SeedVR2)")
+    resolution = payload.get("resolution", 1080)
+    try:
+        resolution = int(resolution)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "resolution must be an integer")
+    if resolution < 64:
+        raise HTTPException(400, "resolution must be >= 64")
+    with job_slot():
+        jid = new_job("upscale_image", payload)
+        enqueue_job(jid, "upscale_image", payload, {})
+    return {"job_id": jid}
+
+
+@app.post("/separate_stems")
+async def api_separate_stems(payload: dict):
+    """T3: stem separation (demucs). Exposes the demucs model already in the
+    pipeline (used internally by transcribe) as a first-class job.
+
+    Payload: {audio: <path>, model?: 'htdemucs'|'htdemucs_ft' (htdemucs),
+    six_stems?: bool (false), client?: str}
+    Returns: {job_id} (poll GET /jobs/{id} for stem paths).
+    """
+    if "audio" not in payload:
+        raise HTTPException(400, "audio is required")
+    model = payload.get("model", "htdemucs")
+    if model not in ("htdemucs", "htdemucs_ft"):
+        raise HTTPException(400, "model must be 'htdemucs' or 'htdemucs_ft'")
+    with job_slot():
+        jid = new_job("separate_stems", payload)
+        enqueue_job(jid, "separate_stems", payload, {})
     return {"job_id": jid}
 
 

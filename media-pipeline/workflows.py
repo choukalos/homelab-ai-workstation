@@ -331,6 +331,56 @@ def upscale_ultrasharp(video_path_host: str, width=1920, height=1080, fps=24, pr
     }
 
 
+# ---------------------------------------------------------------- still-image upscaling (T2)
+def upscale_image_ultrasharp(image_path_host: str, width=1920, height=1080,
+                             prefix="upscale_img_a2"):
+    """Pipeline A2: 4xUltrasharp single-image upscale (fast, ~30 s for 1280x720).
+
+    image_path_host: path relative to the run dir (host /home/chuck/data/comfyui/run,
+    container /comfy/mnt). The image is loaded via LoadImage (ComfyUI input dir) —
+    the caller must have staged the file into ComfyUI's input directory first.
+    """
+    return {
+        "1": {"class_type": "LoadImage", "inputs": {"image": image_path_host}},
+        "2": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "4xUltrasharp_4xUltrasharpV10.pt"}},
+        "3": {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["2", 0], "image": ["1", 0]}},
+        "4": {"class_type": "ImageScale", "inputs": {"image": ["3", 0], "upscale_method": "lanczos",
+                                                     "width": width, "height": height, "crop": "disabled"}},
+        "5": {"class_type": "SaveImage", "inputs": {"images": ["4", 0], "filename_prefix": prefix}},
+    }
+
+
+def upscale_image_seedvr2(image_path_host: str, resolution=1080, noise_scale=0.0,
+                          seed=42, prefix="upscale_img_b"):
+    """Pipeline B: SeedVR2 3B fp8 single-image upscaling (quality, ~2 min for 1280x720).
+
+    Treats the single image as a 1-frame batch through SeedVR2VideoUpscaler.
+    image_path_host: path relative to the run dir (container /comfy/mnt).
+    """
+    return {
+        "1": {"class_type": "LoadImage", "inputs": {"image": image_path_host}},
+        "3": {"class_type": "SeedVR2LoadVAEModel", "inputs": {"model": "ema_vae_fp16.safetensors", "device": "cuda:0",
+                                                              "encode_tiled": True, "encode_tile_size": 1024,
+                                                              "encode_tile_overlap": 128, "decode_tiled": True,
+                                                              "decode_tile_size": 768, "decode_tile_overlap": 128,
+                                                              "tile_debug": "false", "offload_device": "cpu",
+                                                              "cache_model": False}},
+        "4": {"class_type": "SeedVR2LoadDiTModel", "inputs": {"model": "seedvr2_ema_3b_fp8_e4m3fn.safetensors",
+                                                              "device": "cuda:0", "blocks_to_swap": 0,
+                                                              "swap_io_components": False, "offload_device": "cpu",
+                                                              "cache_model": False, "attention_mode": "sdpa"}},
+        "5": {"class_type": "SeedVR2VideoUpscaler", "inputs": {"image": ["1", 0], "dit": ["4", 0], "vae": ["3", 0],
+                                                               "seed": seed, "resolution": resolution,
+                                                               "max_resolution": 0, "batch_size": 1,
+                                                               "uniform_batch_size": True, "color_correction": "lab",
+                                                               "temporal_overlap": 0, "prepend_frames": 0,
+                                                               "input_noise_scale": noise_scale,
+                                                               "latent_noise_scale": 0.0, "offload_device": "cpu",
+                                                               "enable_debug": False}},
+        "6": {"class_type": "SaveImage", "inputs": {"images": ["5", 0], "filename_prefix": prefix}},
+    }
+
+
 def mmaudio_sfx(video_path_host: str, duration=8.0, steps=25, cfg=4.5, seed=42,
                 prompt="", negative_prompt="", fps=24, prefix="sfx"):
     """MMAudio: video -> synchronized SFX/music bed (44.1kHz audio). video_rel = run-dir-relative."""
