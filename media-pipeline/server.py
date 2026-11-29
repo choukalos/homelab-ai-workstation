@@ -1383,9 +1383,11 @@ def _apply_text_overlays(video_host, overlays, jid):
     return str(out_host)
 
 
-# Films B2: animatic camera moves (zoompan expressions from gemini-insights.md
-# "Build a Talking/Moving Animatic First" — pre-scale to 3x before zoompan to
-# avoid jittery pixel-stepping). {frames} is substituted per shot.
+# Films B2: animatic camera moves — keyframe-first "talking animatic" pattern
+# (static keyframes + simulated zoompan camera moves before any video
+# diffusion). Pre-scale to 3x before zoompan to avoid jittery pixel-stepping.
+# {frames} is substituted per shot. (Source notes live on thor's docs repo —
+# the original gemini-insights.md was removed from this repo 2026-11-29.)
 ANIMATIC_MOVES = {
     "push_in":   "z='min(zoom+0.0015,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",
     "pull_out":  "z='if(lte(zoom,1.0),1.12,max(1.001,zoom-0.0015))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'",

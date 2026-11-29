@@ -21,8 +21,10 @@
 > [choukalos/homelab-ai-harness](https://github.com/choukalos/homelab-ai-harness) — **pull
 > current main first; never work from a cached copy.** Deployed container: thor `mcp_media`
 > (SSE FastMCP proxy → matrix:8189).
-> Context: `gemini-insights.md` + Chuck's 2026-11-27 decisions (NAS-durable film projects,
-> interactive storyboard with approve gate before any draft video, lip-sync B4, montage B5).
+> Context: the Gemini filmmaking-insights conversation (removed from this repo
+> 2026-11-29 — copy lives on thor's docs repo) + Chuck's 2026-11-27 decisions
+> (NAS-durable film projects, interactive storyboard with approve gate before
+> any draft video, lip-sync B4, montage B5).
 > Pattern reference: `docs/thor_media_mcp_handoff.md` (T1–T5, retired 2026-11-29),
 > `docs/media_film_skill_spec.md` (retired 2026-11-29 — superseded by the harness
 > `agents-skills/media-film/` skill).
