@@ -1,6 +1,6 @@
 # Matrix Runtime Modes
 
-> Documented: 2026-07-03, updated 2026-08-25 (Qwen3.8-27B NVFP4 promotion + speed fix; primary container renamed `qwen36` → `qwen38`), **updated 2026-11-21 (2-GPU era: GPU 1 for media/copywriter, daily bumped to 0.95/seqs5/256K, `legacy-daily` = smaller-footprint rollback — see add_card_plan.md Phases 1–4)**
+> Documented: 2026-07-03, updated 2026-08-25 (Qwen3.8-27B NVFP4 promotion + speed fix; primary container renamed `qwen36` → `qwen38`), **updated 2026-11-21 (2-GPU era: GPU 1 for media/copywriter, daily bumped to 0.95/seqs5/256K, `legacy-daily` = smaller-footprint rollback — the add-card plan (2026-11-13…29) is complete; durable record: `docs/matrix_inventory.md` 2026-11-14/21 snapshots + `EXPERIMENTS_RESULTS.md`)**
 
 ## How Modes Work
 
@@ -28,7 +28,7 @@ there is "the main model" to clients.
 | Embeddings | `ollama` | 1 | nomic-embed-text (F16) | 11434 | Ollama | ~274 MB |
 | Metrics | `node-exporter`, `dcgm-exporter` | — | — | 9100, 9400 | — | N/A |
 
-**vLLM args (from compose/qwen-coder.yml — bumped 2026-11-21, add_card_plan Phase 4):**
+**vLLM args (from compose/qwen-coder.yml — bumped 2026-11-21, 2-GPU upgrade Phase 4):**
 - `--gpu-memory-utilization 0.95` → ~69 GB reserved (GPU 0 is dedicated to the daily LLM)
 - `--max-model-len 262144` (256K)
 - `--max-num-seqs 5`
@@ -108,7 +108,7 @@ docker compose -f compose/qwen-coder.yml up -d
 
 ## `legacy-daily` — Smaller-Footprint Rollback (pre-Phase-4 config)
 
-> Added 2026-11-21 (add_card_plan Phase 4). The pre-bump daily config, preserved as the
+> Added 2026-11-21 (2-GPU upgrade Phase 4). The pre-bump daily config, preserved as the
 > rollback target: `--gpu-memory-utilization 0.75`, `--max-num-seqs 3`, `--max-model-len 196608`
 > (`compose/legacy/compose.qwen-coder-075-14gb-media.yml` + profile `matrix-coder-partial`).
 > Note: the 0.75 config existed to leave ~14 GB on GPU 0 for the small (GPU-0) media pipeline —
@@ -126,13 +126,13 @@ Transparent to clients: the LiteLLM alias `matrix-coder` serves `qwen38-27b` eit
 
 ## ~~`qwen-long` — Long-Context Work~~ — RETIRED 2026-11-21
 
-> **Retired (add_card_plan Phase 4):** the mode was never verified end-to-end, and the
+> **Retired 2026-11-21 (2-GPU upgrade Phase 4):** the mode was never verified end-to-end, and the
 > bumped 27B daily now serves **256K natively** (was 192K) — the use case (long-context
 > work on Qwen3.6-27B INT4 240K) is covered by the daily. `compose/qwen-long.yml` +
 > `models/profiles/qwen-long.yaml` deleted 2026-11-21; mode removed from
 > `model-manager` / `preflight.sh` / `matrix_health.sh`. The 18 GB
-> `Lorbus/Qwen3.6-27b-int4-AutoRound` weights remain on disk (re-downloadable from HF —
-> optional cleanup). Revisit only if >256K contexts become needed.
+> `Lorbus/Qwen3.6-27b-int4-AutoRound` weights were removed 2026-11-22 (re-downloadable
+> from HF). Revisit only if >256K contexts become needed.
 
 ---
 

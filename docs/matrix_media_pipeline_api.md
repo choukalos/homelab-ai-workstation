@@ -494,8 +494,8 @@ Result: sharp 1080p, multi-shot, 24–40 s, readable text, minimal warble.
   finished:` lines with IDs. Orphaned duplicate resubmits are harmless
   (14-day retention).
 - **Client state:** long orchestrations must persist their job registry to a
-  file on the caller's side after every submit (see
-  `docs/media_film_skill_spec.md` — the `media-film` skill encodes the full
+  file on the caller's side after every submit (the `media-film` skill —
+  `agents-skills/media-film/` in the homelab-ai-harness repo — encodes the full
   pattern). In-memory-only state is lost when the orchestrating script dies.
 
 ## 8. Deployment (GPU host)

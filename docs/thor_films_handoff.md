@@ -1,14 +1,22 @@
 # Thor handoff — mcp_media film-project tools + storyboard skill
 
-> Created: 2026-11-27 · Status: **BLOCKED on matrix** (`media-pipeline/films_plan_matrix.md`
-> batches B1–B5). Each section below lands when its matrix batch is live.
+> Created: 2026-11-27 · Status: **MATRIX SIDE CLOSED 2026-11-27 (B1–B5 shipped & QA'd;
+> plan file retired 2026-11-29) — THOR SIDE: all Films tools LIVE on the deployed
+> `mcp_media` (verified 2026-11-29 via `/mcp-rest/tools/list`): B1 `media_project_*`
+> (8/8), B2 `media_animatic`/`media_extract_frame` + `media_generate_shot` `end_keyframe`
+> + `media_assemble` `lut`/`grain`, B3 `media_qc_montage`, B4 `media_lipsync`,
+> B5 `media_montage`. ⚠️ **Source drift:** none of these tools are in the harness
+> `mcp/servers/media` (main) — the deployed image is ahead of the repo; reconcile
+> before the next mcp_media rebuild or the tools will be lost.**
 > Source of truth for `mcp_media`: `mcp/servers/media` in
 > [choukalos/homelab-ai-harness](https://github.com/choukalos/homelab-ai-harness) — **pull
 > current main first; never work from a cached copy.** Deployed container: thor `mcp_media`
 > (SSE FastMCP proxy → matrix:8189).
 > Context: `gemini-insights.md` + Chuck's 2026-11-27 decisions (NAS-durable film projects,
 > interactive storyboard with approve gate before any draft video, lip-sync B4, montage B5).
-> Pattern reference: `docs/thor_media_mcp_handoff.md` (T1–T5), `docs/media_film_skill_spec.md`.
+> Pattern reference: `docs/thor_media_mcp_handoff.md` (T1–T5, retired 2026-11-29),
+> `docs/media_film_skill_spec.md` (retired 2026-11-29 — superseded by the harness
+> `agents-skills/media-film/` skill).
 
 ## 0. Conventions (unchanged)
 
@@ -67,7 +75,9 @@ Workflow:
    - per speaking character: create a locked voice (`media_add_voice` from a reference line) —
      record `voice_id` in the shotplan audio blocks.
 3. **Two-tier shotplan** — Scene → Beats → Micro-shots, schema exactly as
-   `media-pipeline/films_plan_matrix.md` §2.4. Craft rules (enforce while writing):
+   the `/projects/shotplan` contract (`docs/matrix_media_pipeline_api.md`,
+   Films B1 — the plan doc `media-pipeline/films_plan_matrix.md` was retired
+   2026-11-29). Craft rules (enforce while writing):
    - one physical beat per action shot, ≤49 frames @16 fps (≈3 s);
    - 180° rule: `screen_direction_lock` per scene, injected verbatim into every keyframe prompt;
    - shot mix for action ≈10% wide / 50% medium / 40% macro inserts;
@@ -87,8 +97,9 @@ Workflow:
 
 ### 2.2 UPGRADE: `media-film` — production from an approved project
 
-Keep everything in `docs/media_film_skill_spec.md` (state file, retry wrapper, timeboxed
-chunks, resume protocol, queue mgmt, QC gates, publish checklist) and add:
+Keep everything in the `media-film` skill (harness `agents-skills/media-film/`
+— state file, retry wrapper, timeboxed chunks, resume protocol, queue mgmt, QC
+ gates, publish checklist; the local spec doc was retired 2026-11-29) and add:
 
 1. **Project-first** — start from `media_project_get(slug)` (durable store, not just the local
    state file); local state file still written after every submit (both, always).

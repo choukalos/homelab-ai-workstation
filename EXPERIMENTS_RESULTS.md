@@ -600,8 +600,10 @@ If it holds up, this is the strongest candidate to replace the 27B daily driver.
 
 ## ✅ Experiment 8: Qwen3.8-Flash-Next 125B MoE — IQ4_XS GGUF via llama.cpp (2026-11-14) — VALID RERUN
 
-**Status: valid GPU run. Strong candidate — 2.35× daily-driver throughput at 125B. Promotion
-decision pending long-context verification (open items below).**
+**Status: valid GPU run. Strong candidate — 2.35× daily-driver throughput at 125B.
+Promotion decision CLOSED 2026-11-29: NOT PROMOTED** (long-context 2×200K unachievable
+on the 72 GB card — VRAM wall; the bumped 27B daily was kept; see the Experiment 10
+header + Next Steps item 8).
 
 > **⚑ PHASE 0b x16 BASELINE (add_card_plan.md, confirmed 2026-11-21):** this run is the
 > pre-install x16 baseline for the Phase 5 x8 delta. It ran 2026-11-14 00:04–00:18 UTC,
@@ -724,7 +726,7 @@ to clients.
 5. ~~Verify MTP (3 tokens) on the promoted NVFP4 model after the restart~~ (done 2026-08-25: MTP tuned to 2 tokens, benchmarked at 123.95 tok/s — see speed fix above)
 6. ~~Run experiment 7: Qwen3.8-Flash-Next 4-bit GGUF (llama.cpp)~~ (2026-10-31: **superseded by Experiment 8** — Swift 1.5 IQ4_XS weights pre-downloaded; base-model UD-Q4_K_XL 111.3 GB never downloaded)
 7. ~~Rerun experiment 8 (IQ4_XS, llama.cpp `server-cuda`)~~ (done 2026-11-14 — valid GPU run: 291.4 tok/s = 2.35× NVFP4 27B baseline, quality 4/5 solid; first 2026-11-13 run invalid, see Experiment 8 section)
-8. **Experiment 8 follow-up: long-context verification + promotion decision** — (a) fix the benchmark long-context test to capture `reasoning_content` (or `enable_thinking: false`) with `max_tokens ≥ 512` and rerun; (b) 2×256K concurrent decode test to verify QSA sparse attention in llama.cpp + the 60–75 tok/s/session estimate; then decide: promote Flash-Next IQ4_XS as the daily driver or keep NVFP4 27B
+8. ~~**Experiment 8 follow-up: long-context verification + promotion decision**~~ — **CLOSED 2026-11-29 (QNF experiment closed, not promoted):** (a) the long-context test ran at x8 on 2026-11-28 and FAILED at the VRAM wall (server auto-shrank to ~46K ctx × 4 — 2×200K unachievable on the 72 GB card); (b) the QSA/long-context question was folded into that run. **Decision (Chuck): keep the bumped 27B daily** — QNF needs the 128 GB RAM upgrade to run with the media pipeline on GPU 1 (see the Experiment 10 header + the 2026-11-29 note below). ~175 GB QNF weights retained for a post-upgrade revisit.
 
 > **2026-11-21 (add_card_plan.md Phase 3 context):** item 8 is now executed as
 > **Phase 5 (QNF experiment)** of `add_card_plan.md`, against the new 2-GPU mode
@@ -747,4 +749,4 @@ to clients.
 > 2 × 200K concurrent with the GPU 1 media stack needs the 128 GB RAM upgrade; revisit
 > QNF only after that hardware change.
 
-> **2026-09-27 cleanup:** all artifacts for the done/superseded/dropped rounds were removed — 9 experiment compose files, 9 profiles, 7 stopped containers, ~88 GB re-downloadable weights (gemma-4-31b-it 59G, Qwen3.8-27B-FP8 29G, Qwen3-Next-80B 16M, 88plug W8A16 refs). This file is the permanent record of those results. Kept locally: Lorbus INT4 18G (live `qwen-long` mode), cyankiwi gemma-4-26B AWQ 17G (live Ollama), unsloth NVFP4 22G (daily driver).
+> **2026-09-27 cleanup:** all artifacts for the done/superseded/dropped rounds were removed — 9 experiment compose files, 9 profiles, 7 stopped containers, ~88 GB re-downloadable weights (gemma-4-31b-it 59G, Qwen3.8-27B-FP8 29G, Qwen3-Next-80B 16M, 88plug W8A16 refs). This file is the permanent record of those results. Kept locally: Lorbus INT4 18G (live `qwen-long` mode — **mode retired + weights removed 2026-11-22**), cyankiwi gemma-4-26B AWQ 17G (live Ollama), unsloth NVFP4 22G (daily driver).

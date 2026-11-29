@@ -65,7 +65,7 @@ Thor's `thor.litellm.config.yml` defines these aliases that route to Matrix:
 | `embeddings` | `ollama/nomic-embed-text` → `http://matrix:11434` | Ollama port 11434 | `daily`, `llms`, `qwen-coder`, `experiment` |
 | `matrix-copywriter` | `ollama/gemma4:31b` → `http://matrix:11434` | Ollama port 11434 (GPU 1) | `daily`, `llms` — XOR-tenant with media-gpu1; falls back to `matrix-coder` when GPU 1 is media-held |
 
-> **Note (v1.5):** `matrix-copywriter` has `model_group_fallbacks → [matrix-coder]` (2026-11-26, live in Thor LiteLLM — `docs/thor_copywriter_litellm_plan.md`).
+> **Note (v1.5):** `matrix-copywriter` has `model_group_fallbacks → [matrix-coder]` (2026-11-26, live in Thor LiteLLM).
 
 ### Critical Rule: The `matrix-coder` Alias Is Stable
 

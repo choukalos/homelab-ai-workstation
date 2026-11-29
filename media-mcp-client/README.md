@@ -33,14 +33,16 @@ Key points (2026-11-04 state):
   pipeline restarts; filters `status`/`client`/`user`/`flow`/`since`/`limit`) +
   job IDs in `docker logs media_pipeline`. The `media_list_jobs` MCP tool +
   `client` passthrough are **pending on thor** — spec:
-  [`docs/thor_media_mcp_handoff.md`](../docs/thor_media_mcp_handoff.md).
+  `docs/thor_media_mcp_handoff.md` (retired 2026-11-29 — T1–T5 landed live
+  2026-11-21; source of truth: `mcp/servers/media` in the harness repo).
 - **MCP 60 s timeout (2026-11-04):** the litellm-proxy → mcp_media hop aborts
   tool calls after 60 s. Transient "MCP request timed out" errors are expected
   on long orchestrations — **retry the call** (the job is unaffected). Wrap
   all calls in retry logic; on queue-full 503, stop submitting and poll. Full
   client guidance: [`docs/matrix_media_pipeline_api.md`](../docs/matrix_media_pipeline_api.md)
   §7.1. Client-side orchestration pattern (state file, resume protocol, QC
-  gates): [`docs/media_film_skill_spec.md`](../docs/media_film_skill_spec.md).
+  gates): the `media-film` skill (`agents-skills/media-film/` in the harness
+  repo — spec doc retired 2026-11-29).
 - **22 tools** — 13 job flows (`media_storyboard`, `media_generate_image`
   [Qwen-Image-2.1 default; `model`: `qwen21`|`legacy`], `media_edit_image`
   [+`references`, up to 9], `media_generate_shot`, `media_text_to_speech`
@@ -63,7 +65,7 @@ Key points (2026-11-04 state):
 ## Matrix-side references (this repo)
 
 - Pipeline HTTP API contract: [`docs/matrix_media_pipeline_api.md`](../docs/matrix_media_pipeline_api.md)
-- Thor handoff (mcp_media additions, 2026-11-04): [`docs/thor_media_mcp_handoff.md`](../docs/thor_media_mcp_handoff.md)
-- Client orchestration skill spec (`media-film`): [`docs/media_film_skill_spec.md`](../docs/media_film_skill_spec.md)
+- Thor handoff (mcp_media additions, 2026-11-04) — **COMPLETE 2026-11-21** (T1–T5 live; M1–M5 shipped); handoff doc retired 2026-11-29 — source of truth: `mcp/servers/media` in the harness repo
+- Client orchestration skill (`media-film`): [`agents-skills/media-film/`](https://github.com/choukalos/homelab-ai-harness/tree/main/agents-skills/media-film) in the harness repo (spec doc retired 2026-11-29 — superseded by the skill)
 - Verification evidence: [`docs/matrix_validation_log.md`](../docs/matrix_validation_log.md)
 - Service code: [`media-pipeline/`](../media-pipeline/)

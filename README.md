@@ -9,44 +9,52 @@ Thor clients & tools
   → Thor LiteLLM (stable API surface)
     → Matrix model profiles
       → vLLM / Ollama / ComfyUI runtimes
-        → RTX PRO 5000 72 GB GPU
+        → GPU 0: RTX PRO 5000 72 GB (daily LLM)
+        → GPU 1: RTX PRO 4000 24 GB (media pipeline XOR Ollama copywriter)
 ```
+
+> 2-GPU since 2026-11-14: GPU 0 is dedicated to the daily LLM; GPU 1 runs the
+> media pipeline (ComfyUI) XOR the Ollama copywriter (gemma4:31b), both pinned
+> via `device_ids: ['1']`. See [Runtime Modes](docs/matrix_runtime_modes.md).
 
 ## Runtime
 
 | Component | Service | Port | Role |
 |---|---|---|---|
-| **vLLM** | qwen38 | 8000 | Primary inference (Qwen3.8-27B NVFP4) |
-| **Ollama** | ollama | 11434 | Light tasks (Gemma4 26B MoE) + embeddings |
+| **vLLM** | qwen38 | 8000 | Primary inference (Qwen3.8-27B NVFP4, GPU 0 — 0.95 util / 256K ctx / 5 seqs since 2026-11-21) |
+| **Ollama** | ollama | 11434 | Copywriter (Gemma4 31B, GPU 1, XOR media) + fast option (Gemma4 26B MoE) + embeddings |
 | **node-exporter** | node-exporter | 9100 | System metrics |
-| **dcgm-exporter** | dcgm-exporter | 9400 | GPU metrics |
-| **ComfyUI** | comfyui_backend | 8188 | Image generation + editing (Qwen-Image; runs concurrently with vLLM) |
-| **Media pipeline** | media_pipeline | 8189 | Media orchestrator (storyboard→shots→TTS/music/SFX→upscale→assemble); drives ComfyUI + vLLM, runs in a Docker container managed by model-manager |
+| **dcgm-exporter** | dcgm-exporter | 9400 | GPU metrics (per-GPU index, both cards) |
+| **ComfyUI** | comfyui_backend | 8188 | Image generation + editing (Qwen-Image; GPU 1, dedicated 24 GB) |
+| **Media pipeline** | media_pipeline | 8189 | Media orchestrator (storyboard→shots→TTS/music/SFX→upscale→assemble + film projects); drives ComfyUI, runs in a Docker container managed by model-manager |
 
 All ports are LAN-only. Never exposed publicly.
 
-## Current Mode: `qwen-coder`
+## Current Mode: `daily`
 
-> Check live mode with `cat state/current_mode` (source of truth). Last switch: 2026-08-23 experiment → qwen-coder.
+> Check live mode with `cat state/current_mode` (source of truth). Last switch: 2026-11-28 experiment → daily (post-QNF-experiment; the experiment was closed 2026-11-29 — 27B kept).
 
-- **matrix-coder** — Qwen3.8-27B NVFP4 via vLLM (primary model for chat, coding, tools, agents, vision)
-- **embeddings** — Nomic Embed Text via Ollama
-- **matrix-gemma4-moe** — offline in this mode (Gemma4 26B MoE loads on demand; available in `daily`/`llms`)
-- **media pipeline** — ComfyUI + media-pipeline run concurrently (image/video/music generation)
+- **matrix-coder** — Qwen3.8-27B NVFP4 via vLLM on GPU 0 (primary model for chat, coding, tools, agents, vision; bumped 2026-11-21: 0.95 util / 256K ctx / 5 seqs)
+- **embeddings** — Nomic Embed Text via Ollama (GPU 1)
+- **matrix-gemma4-moe / copywriter** — Gemma4 31B on GPU 1 (on demand, XOR the media pipeline — the headroom guard stops it for GPU work); Gemma4 26B MoE kept as the fast option
+- **media pipeline** — ComfyUI + media-pipeline on the dedicated GPU 1 (24 GB; image/video/music generation, film projects)
 
 ## Modes
 
-| Mode | vLLM | Ollama | ComfyUI | Use Case |
+| Mode | vLLM (GPU 0) | Ollama (GPU 1) | Media stack (GPU 1) | Use Case |
 |---|---|---|---|---|
-| `daily` | Qwen3.8-27B NVFP4 | Gemma4 + embeddings | ✅ (concurrent) | Normal use |
-| `qwen-coder` | Qwen3.8-27B NVFP4 | embeddings only | ✅ (concurrent) | Max coding performance |
-| `llms` | Qwen3.8-27B NVFP4 | Gemma4 + embeddings | ✅ (concurrent) | Multi-model tool experiments |
-| `experiment` | Candidate model | embeddings | ✅ (concurrent) | Test new models |
+| `daily` | Qwen3.8-27B NVFP4 (0.95/seqs5/256K) | Gemma4 31B copywriter + embeddings | ✅ (XOR copywriter) | Normal use (2-GPU steady state) |
+| `qwen-coder` | Qwen3.8-27B NVFP4 (0.95/seqs5/256K) | embeddings only | ✅ | Max coding performance |
+| `llms` | Qwen3.8-27B NVFP4 | Gemma4 + embeddings | ✅ | Multi-model tool experiments |
+| `experiment` | Candidate model | embeddings | ✅ (full 72 GB GPU 0) | Test new models |
+| `legacy-daily` | Qwen3.8-27B NVFP4 (0.75/seqs3/192K — partial) | Gemma4 26B + embeddings | ✅ (GPU 0, pre-2-GPU layout) | Rollback target (single-card-era config) |
 
-> Image generation is **not a mode** — ComfyUI (Qwen-Image, ~12 GB VRAM cap) runs
-> concurrently with vLLM. The **media-pipeline** service (port 8189) orchestrates the full
-> media flow on top of ComfyUI + vLLM and is managed as a unit with ComfyUI (see
-> [ComfyUI Media API](docs/matrix_comfyui_media_api.md) and `media-pipeline/`).
+> The media stack runs on the **dedicated GPU 1** (24 GB) — no VRAM sharing with the
+> daily LLM. The Ollama copywriter and the media pipeline are **XOR tenants** on GPU 1
+> (idle-unload + headroom guard + `model-manager gpu1 swap`). The **media-pipeline**
+> service (port 8189) orchestrates the full media flow on top of ComfyUI and is managed
+> as a unit with ComfyUI (see [ComfyUI Media API](docs/matrix_comfyui_media_api.md) and
+> `media-pipeline/`).
 
 ### Switching Modes
 
@@ -89,11 +97,11 @@ Named experiments are defined by a YAML profile and a Docker Compose file:
 
 | Profile | Model | VRAM | Notes |
 |---|---|---|---|
-| *(none — 2026-09-27 cleanup)* | — | — | Round-1 (2026-07-05) and Qwen3.8-round profiles removed; results archived in [EXPERIMENTS_RESULTS.md](EXPERIMENTS_RESULTS.md). Sole remaining candidate: **Experiment 7 — Qwen3.8-Flash-Next 125B MoE**, `compose/experiments/qwen38-flash-next-gguf.yml` (llama.cpp, 4-bit GGUF; strongest daily-driver candidate on paper) |
+| *(none — 2026-11-29)* | — | — | The Qwen3.8-Flash-Next candidate (Experiments 7/8/10) was **closed 2026-11-29 without promotion** (VRAM wall on the 72 GB card; needs the 128 GB RAM upgrade — revisit then; ~175 GB QNF weights retained). Experiment compose + profile artifacts removed; results in [EXPERIMENTS_RESULTS.md](EXPERIMENTS_RESULTS.md). The bumped 27B NVFP4 daily (0.95/seqs5/256K) stays. |
 
 > **Note:** The `--profile` flag lets you jump between experiments without rolling back to production. Use `mode rollback` to return to the previous production mode.
 
-> **Removed profiles:** Nemotron-3-Nano (Mamba-2/Transformer not vLLM-compatible) and Qwen3-Next NVFP4 (TensorRT-LLM-only format) were removed during compatibility research. **2026-09-27:** all remaining round-1/Qwen3.8-round experiment profiles + compose files removed (results in EXPERIMENTS_RESULTS.md); experiments 3 & 6 dropped (old models — Flash-Next is the next candidate), 4 & 5 superseded by Qwen3.8.
+> **Removed profiles:** Nemotron-3-Nano (Mamba-2/Transformer not vLLM-compatible) and Qwen3-Next NVFP4 (TensorRT-LLM-only format) were removed during compatibility research. **2026-09-27:** all remaining round-1/Qwen3.8-round experiment profiles + compose files removed (results in EXPERIMENTS_RESULTS.md); experiments 3 & 6 dropped (old models), 4 & 5 superseded by Qwen3.8. **2026-11-29:** the Flash-Next candidate (Experiments 7/8/10) closed without promotion — its compose files + profiles removed (`compose/experiments/` is empty; the `experiment.yaml` template remains); no active experiment candidates.
 
 ## Directory Layout
 
@@ -105,8 +113,7 @@ home/
     experiment.yml      # vLLM template (copy & edit)
     comfyui.yml         # ComfyUI (Qwen-Image create + edit) + media-pipeline orchestrator
     metrics.yml         # node-exporter + dcgm-exporter
-    experiments/        # Named experiment compose files (2026-09-27: only Experiment 7 remains)
-      qwen38-flash-next-gguf.yml
+    experiments/        # Named experiment compose files (empty since 2026-11-29 — QNF candidate closed; `experiment.yml` template is the starting point)
     legacy/             # Archived pre-migration files
   models/profiles/      # Declarative model profiles
     experiment-*.yaml   # Experiment profile definitions
@@ -120,7 +127,6 @@ home/
   docs/                 # Design docs & reference materials
   media-pipeline/       # Media orchestrator service (Docker build context: server.py, workflows.py, Dockerfile)
   media-mcp-client/     # Pointer to the mcp_media MCP server (source of truth: homelab-ai-harness repo, mcp/servers/media)
-  qwen3.8-experiment/   # Qwen3.8 validation scripts (image analysis, tool-calling tests)
   data/benchmarks/      # Benchmark baseline + result snapshots
   state/                # Runtime state (gitignored)
     experiment_archive.md  # Experiment start/end history
