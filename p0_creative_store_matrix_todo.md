@@ -92,7 +92,8 @@ copy** (untouched post-flip; the backup chain may still replicate it).
 
 - **Rollback:** pre-flip image `bd7209e8049b` (re-tag `:latest` + `up -d`), or
   unset `CREATIVE_STORE_ROOT` (legacy mode).
-- **Thor-side follow-up (companion todo):** `mcp_media`'s
+- **Thor-side follow-up (companion todo) — owned by thor, in progress
+  (2026-11-29; smoke tests being prepped):** `mcp_media`'s
   `media_project_create` needs the `kind` param passed through (REST accepts
   it; the MCP tool is a thin pass-through in the harness repo — which is
   already behind the deployed image per `docs/thor_films_handoff.md`).

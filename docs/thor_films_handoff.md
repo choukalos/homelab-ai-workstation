@@ -9,7 +9,8 @@
 > project store is now **NAS-canonical** on the lego *workspace* share
 > (`//lego.local/workspace/creative-studio/projects/`) — `media_project_list`
 > reports the new `nas_root`; `media_project_get` shape unchanged; film flows
-> verified unchanged. **Thor-side follow-up:** `media_project_create` needs the
+> verified unchanged. **Thor-side follow-up (owned by thor, in progress
+> 2026-11-29 — smoke tests being prepped):** `media_project_create` needs the
 > `kind` param passed through (REST accepts `film|comic|song|album|art|story|
 > presentation`; default `film`). Detail: `p0_creative_store_matrix_todo.md`.
 > ⚠️ **Source drift:** none of these tools are in the harness
