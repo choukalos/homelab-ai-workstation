@@ -20,6 +20,17 @@ design rationale, scope decisions, and incident history.
   `username=backup`). Per-host subfolder `/mnt/lego/<hostname>/` so the same
   scripts onboard thor / future hosts unchanged.
 - On-NAS layout: `<share>/matrix/{routine,models}/YYYY-MM-DD/`.
+- **Second share (2026-11-29, P0 creative store):** the `workspace` share is
+  also mounted at `/mnt/lego-media-store/` (same `backup` user +
+  `~/.smbcredentials`, same automount pattern; setup:
+  `scripts/m1_workspace_mount.sh`). It hosts the **canonical creative
+  project store** at `creative-studio/projects/` (the media-pipeline
+  `CREATIVE_STORE_ROOT`). **Note for the backup chain:** the old
+  backup-share mirror `/mnt/lego/media_projects/` (the Films B1 append-only
+  project mirror) is a **stale legacy copy** as of 2026-11-29 — the pipeline
+  no longer writes it; the live store is on the workspace share. The old
+  directory is left in place (the chain may still replicate it) until the
+  backup config is updated.
 
 ### Tool: rsync over the CIFS mount (not restic/borg)
 

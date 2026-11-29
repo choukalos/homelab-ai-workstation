@@ -104,16 +104,15 @@ GET /jobs/{job_id}
 | POST | `/upload` | multipart `file` (+ optional `subdirectory`) — sync client file upload into `media_jobs/uploads/` (cap `MEDIA_UPLOAD_MAX_MB`, default 500 → 413) | `{"path":"<media_jobs>/uploads/<ts>_<name>"}` |
 | POST | `/dl_token` | JSON `{path, ttl_hours=24}` — sync mint of an HMAC-SHA256 signed pull token (max ttl 168h → 400; path confined to media_jobs → 404; secret unset → 503) | `{"token","url_path","expires_at"}` |
 | GET | `/dl/{token}` | sync signed download (Range-capable; token is path-bound + time-limited; bad/expired → 404, nothing logged) | file bytes |
-| POST | `/projects` | JSON `{slug, title?, logline?, notes?}` — create a film project (sync, not a job). `slug` = `[a-z0-9][a-z0-9_-]{1,63}` (400 otherwise; 409 if exists). Creates the on-disk layout (see note) + `project.json` + an append-only NAS mirror | `{"slug","status":"active","created","nas_root","projects_root"}` |
-| GET | `/projects` | sync — list film projects | `{"count","projects":[{slug,title,status,created,updated,storyboard_approved,nas_sync}],"projects_root","nas_root"}` |
-| GET | `/projects/{slug}` | sync — full project state (404 unknown) | `{slug, …project.json fields, storyboard_approved, nas_sync:{last,ok,pending,files,reason?}}` |
-| DELETE | `/projects/{slug}` | sync — delete the local project dir (404 unknown). **The NAS mirror is append-only and is NOT deleted** (durable by design) | `{"slug","deleted":true,"nas_mirror":"kept (append-only)"}` |
-| POST | `/projects/{slug}/assets` | multipart `file` + `path` (project-relative, e.g. `bible/characters/hero/turnaround.png`; 400 on `..`/absolute). Sync copy into the project dir | `{"path":"<abs>","size"}` |
-| POST | `/projects/{slug}/shotplan` | JSON `{shotplan:{scene_id, beats:[{beat_id, narrative_goal, micro_shots:[{shot_id, shot_category, risk_level, shot_type, duration_frames, keyframe_prompt, motion_prompt, animatic_move}]}]}}` — two-tier plan (scene→beats→micro_shots). Validated: enums, `duration_frames` ≡ 4k+1, `action_impact` ≤ 49f, unique `shot_id`. **400 with a `validation` list of exact fields on any violation** (never 500). Motion verbs (pan/tilt/zoom/dolly/whip) in `keyframe_prompt` are rejected as `schema_warnings` (they belong in `motion_prompt`) | `{"saved":true,"shots":N,"schema_warnings":[…]}` |
-| GET | `/projects/{slug}/shotplan` | sync — fetch the saved shotplan (404 if none) | the saved shotplan + `schema_warnings` |
-| POST | `/projects/{slug}/storyboard_pages` | JSON `{per_page=6, cols=3}` — render the shotplan's keyframes into review grid pages (ffmpeg `drawtext` labels: shot_id · type · frames · move · risk). Sync (CPU) | `{"pages":["<abs>/page_01.png",…],"n_pages","per_page"}` |
-| POST | `/projects/{slug}/approve` | JSON `{what="storyboard", note?, by?}` — the **review/approve gate**: marks the storyboard approved (the anti-suck-atude gate; no draft video before this). 400 on unknown `what` | `{"slug","status","approval":{"storyboard":{"approved":true,ts,note?,by?}}}` |
-| POST | `/projects/{slug}/sync` | sync — force the NAS rsync now (the CIFS mount probe **always** runs; unmounted → `ok:false, pending:true, reason:"nas not mounted"`) | `{"ok","pending","files","local_files","dest"}` |
+| POST | `/projects` | JSON `{slug, title?, kind?="film"}` — create a project (sync, not a job). `kind` = `film` \| `comic` \| `song` \| `album` \| `art` \| `story` \| `presentation` (400 on unknown; selects the per-kind dir layout + approval gates). `slug` = `[a-z0-9_]{1,64}` (400 otherwise; 409 if exists, locally **or** on the NAS). Creates the on-disk layout (see note) + `project.json` + pushes to the canonical NAS store | `{"slug","project","status","nas_sync"}` |
+| GET | `/projects` | sync — list projects. Canonical mode: union of local + NAS (NAS-only projects hydrate into the local cache first) | `{"projects":[{slug,title,status,updated,nas_pending}],"root","nas_root"}` |
+| GET | `/projects/{slug}` | sync — full project state (404 unknown). **Hydrates on load**: local missing/stale (NAS `project.json` newer beyond a 2 s tolerance) → pull from the NAS (NAS wins) | `{…project.json fields incl. kind, tree:{<top-level section>:file_count}, takes}` |
+| POST | `/projects/{slug}/assets` | multipart `file` + `path` (project-relative, e.g. `bible/characters/hero/turnaround.png`; 400 on `..`/absolute; **non-film kinds must stay under their conventional sections** — 400 otherwise; film is unvalidated, pre-P0 behavior). Sync copy into the project dir | `{"path":"<abs>","size"}` |
+| POST | `/projects/{slug}/shotplan` | JSON `{shotplan:{scene_id, beats:[{beat_id, narrative_goal, micro_shots:[{shot_id, shot_category, risk_level, shot_type, duration_frames, keyframe_prompt, motion_prompt, animatic_move}]}]}}` or a bare shotplan — two-tier plan (scene→beats→micro_shots). Validated: enums, `duration_frames` ≡ 4k+1, `action_impact` ≤ 49f, unique `shot_id`. **400 with the exact field list on any violation** (never 500). Motion verbs (run/walk/turn/…) in `keyframe_prompt` become `schema_warnings` (they belong in `motion_prompt`) | `{"shotplan":"<path>","warnings":[…]}` |
+| GET | `/projects/{slug}/shotplan` | sync — fetch the saved shotplan (404 if none) | the saved shotplan + `schema_warnings` + `saved` |
+| POST | `/projects/{slug}/storyboard_pages` | JSON `{per_page=6, page_size="640x360"}` — render the shotplan's keyframes into review grid pages (ffmpeg `drawtext` labels: shot_id · type · frames · move · risk; missing keyframes → placeholder cell). Sync (CPU); pushes to the NAS after render | `{"pages":["<abs>/page_01.png",…],"n_shots","n_pages","page_size","per_page"}` |
+| POST | `/projects/{slug}/approve` | JSON `{what, note?, by?}` — the **approval gate** (idempotent). film: `what="storyboard"` (the anti-suck-atude gate; no draft video before this; status → `storyboard_approved`). Other kinds: per-kind gates — story/presentation `outline`, comic `thumbnails` + `page_<n>`, album `concept`, art `spec` — recorded under `approval.gates`, status → `approved`. 400 on unknown `what` for the kind | `{"slug","status","approval"}` |
+| POST | `/projects/{slug}/sync` | sync — force the NAS push now (the CIFS mount probe **always** runs; unmounted → `ok:false, pending:true, reason:"nas not mounted"`) | `{"ok","pending","files","local_files","dest"}` |
 
 Notes:
 - `shots`, `upscale`, `sfx`, `images/edit` accept **multipart file uploads**
@@ -261,23 +260,38 @@ Notes:
 - `/trim`/`/freeze`/`/caption` are CPU-only (ffmpeg via `docker exec -u comfy
   comfyui_backend`); they share the same bounded FIFO queue as GPU jobs
   (no fast lane — VRAM-constrained design, see `media_pipeline_gaps.md`).
-- **Film projects** (`/projects`, 2026-11-27, Films B1 — plan
-  `media-pipeline/films_plan_matrix.md`): a **durable, NAS-mirrored project
-  store** for AI film production. On-disk layout under `MEDIA_PROJECTS_ROOT`
-  (default `<RUN_DIR>/media_projects/<slug>/`): `project.json` (metadata +
-  approvals), `shotplan.json`, `bible/` (characters/environments/props/voices),
-  `storyboard/` (keyframes + rendered `pages/`), `production/` (clips +
-  `takes.json` append-only registry). **NAS mirror** = append-only
-  `rsync --ignore-existing` to `MEDIA_NAS_ROOT` (default `/mnt/lego/media_projects/<slug>/`)
-  after every mutation; a CIFS **mount probe** (`df --output=source` must show
-  a `//` source) guards it — if the share is unmounted the sync is skipped,
-  `nas_sync.pending=true` is recorded, and the hourly retention loop retries.
-  A NAS failure **never fails a job**. The **storyboard approval gate**
-  (`POST /projects/{slug}/approve`) is the anti-suck-atude gate: no draft
-  video before the storyboard is reviewed + approved. All `/projects` routes
-  are **sync** (no `job_id`, no queue) — the storyboard page renderer is
-  CPU-only ffmpeg. `DELETE` removes the local dir only; the NAS mirror is
-  kept (durable by design).
+- **Creative project store** (`/projects`, Films B1 2026-11-27 → **P0
+  creative store 2026-11-29**): a **NAS-canonical project store** for AI
+  creative production (film / comic / song / album / art / story /
+  presentation — `kind` on `project.json`, default `film`). **Canonical
+  root** = `CREATIVE_STORE_ROOT` (set to
+  `/mnt/lego-media-store/creative-studio/projects` — the lego *workspace*
+  share, visible from both machines); **unset = legacy mode** (local truth
+  + append-only mirror to `MEDIA_NAS_ROOT`, default
+  `/mnt/lego/media_projects` — now a stale legacy copy). The local
+  `MEDIA_PROJECTS_ROOT` (default `<RUN_DIR>/media_projects/<slug>/`) is a
+  rebuildable working cache: **hydrate on load** (local missing/stale →
+  `rsync -rt` pull from the NAS, NAS wins beyond a 2 s mtime tolerance; no
+  `--delete`) and **push after every mutation** (`rsync -rt
+  --modify-window=1`, never `--delete` — a local cache deletion must never
+  destroy canonical data). A CIFS **mount probe** (`df --output=source` must
+  show a `//` source) guards every sync; if the share is unmounted the sync
+  is skipped, `nas_sync.pending=true` is recorded, and the hourly retention
+  loop retries. A NAS failure **never fails a mutation**. Per-kind layouts:
+  film `bible/`+`storyboard/`+`production/` (+`takes.json` append-only
+  registry); story `story-bible/`+`drafts/`+`critiques/`; comic
+  `characters/`+`art-direction/`+`panels/`+`pages/`+`exports/`; song/album
+  `briefs/`+`takes/`+`masters/`+`artwork/`; art `reference-boards/`+
+  `art-direction/`+`candidates/`+`approved/`; presentation `outline/`+
+  `slides/`. **Approval gates** (`POST /projects/{slug}/approve`): film
+  `storyboard` (the anti-suck-atude gate — no draft video before it; status
+  → `storyboard_approved`); other kinds per-kind gates (story/presentation
+  `outline`, comic `thumbnails`+`page_<n>`, album `concept`, art `spec`) under
+  `approval.gates`, status → `approved`. All `/projects` routes are **sync**
+  (no `job_id`, no queue) — the storyboard page renderer is CPU-only ffmpeg
+  and pushes after render. Hydration restores open-up modes (dirs 777 /
+  files 666) so comfy (uid 1024) can write pages/clips. Detail + gotchas:
+  `p0_creative_store_matrix_todo.md`.
 - **Production tools** (`/animatic`, `/extract_frame`, `/shots` `end_keyframe`,
   `/assemble` `lut`/`grain` — 2026-11-27, Films B2 — plan
   `media-pipeline/films_plan_matrix.md`): the AI-film production layer.
@@ -523,6 +537,7 @@ dirs are created in the 1024-owned run dir via `docker exec -u comfy`.
 
 | Date | Change |
 |---|---|
+| 2026-11-29 | **P0 creative store: NAS-canonical flip + kind/gates** (todo `p0_creative_store_matrix_todo.md`, commit `8e843ed`). The project store is now **NAS-canonical**: canonical root = `CREATIVE_STORE_ROOT` (`/mnt/lego-media-store/creative-studio/projects` — lego *workspace* share, new systemd-native autofs mount on matrix; visible from both machines); local `media_projects` is a rebuildable cache — **hydrate on load** (NAS wins beyond a 2 s mtime tolerance) + **push after every mutation** (`-rt --modify-window=1`, never `--delete`). `CREATIVE_STORE_ROOT` unset = legacy behavior (the rollback path; pre-flip image `bd7209e8049b`). **Schema**: `kind` on `project.json` (default `film`) + per-kind dir layouts + approval gates (story/presentation `outline`, comic `thumbnails`+`page_<n>`, album `concept`, art `spec`; film `storyboard` unchanged — legacy shape + `storyboard_approved`). Asset uploads validated against kind sections for non-film kinds only. `GET /projects/{slug}` tree is dynamic (film yields the pre-P0 `bible`/`storyboard`/`production`). Fixes found during verification: `storyboard_pages` now `nas_sync`s after render (was the one mutation endpoint that didn't); `_hydrate` restores open-up modes (777/666) — CIFS has no real unix modes and comfy (uid 1024) must write pages/clips. The old backup-share mirror `/mnt/lego/media_projects` is a **stale legacy copy** (verified untouched post-flip). Verified live: `rm -rf` local `rooftop_run` → `media_project_get` re-hydrates byte-identical; mutation with host share unmounted succeeds + converges; film flow (storyboard render 13 shots → 3 pages) unchanged + auto-pushes. `qa_creative_store.py` 40+ checks, 5/5 clean runs. |
 | 2026-11-27 | **Films plan close (final wrap-up)**: (1) **`/extract_frame` fix** — latent bug found by the final regression: the `n` even-spacing path and `positions: "last"` still used the pre-B3-fix `dur−0.04` clamp; on a 24 fps clip the last `-ss` (59.960 s of a 60 s clip) lands past the last decodable frame (59.9583 s), so ffmpeg produced no frame and the job reported success with a dangling path. Now clamped to `dur−0.1` (same as B3's `_even_frame_times()`), and every extraction path raises a job error when no frame is produced. (2) **Final regression 26/26 PASS** (`regress_final.py`, log `logs/regress_final.log`): `/health` ok + all 8 Films features; one cheap job per CPU flow — `/trim`, `/freeze`, `/extract_frame` (n=3, 3 PNGs on disk), `/animatic` (2 shots + wav, dur ≈ 5 s), `/assemble` (5 s window + `lut=cinematic_teal_amber` + `grain=0.3`), `/qc_montage` (n=3), `/montage` (n=4 → 2×2 grid), `/projects` (list + manifest + `nas_sync.ok`). GPU flows (shots/images/upscale/tts/music/sfx/transcribe/lipsync) were each exercised end-to-end in their per-batch QA (qa_b1–qa_b4 logs). (3) **NAS mirror verified append-only (DoD)**: CIFS mount probe (`//lego.local/backup`); new files propagate to `/mnt/lego/media_projects/` (md5-verified); **local deletions do NOT propagate** — after a local `rm` + re-sync, `qa_final_mirror/bible/mirror_probe.txt` remains on the NAS with content md5 intact (sync report `files:4 > local_files:3`). Plan `media-pipeline/films_plan_matrix.md` **CLOSED** — B1–B5 shipped. |
 | 2026-11-27 | **Films B4: `/lipsync` (MuseTalk v1.5, dedicated GPU 1 worker)** (plan `media-pipeline/films_plan_matrix.md`; strictly additive). `POST /lipsync` `{video, audio, face_box?, save_coord?}` — video + wav → clip with the **lower face re-animated to the audio** (upper face untouched, source audio muxed in unchanged). Phase-0 VRAM gate PASS 2026-11-27 (MuseTalk v1.5 peak **9,079 MiB** on GPU 1, 15.4 GB headroom vs the 20 GB gate — `logs/b4_gate_result.json`). Integration: new `musetalk` compose service (idle `python:3.12-slim` host, GPU 1 pinned `device_ids ['1']`, the b4 worker area mounted at `/b4`, job dirs at the same host path) — the orchestrator `docker exec`s `scripts.inference` with the host venv + weights; **no new deps in media-pipeline proper** (plan §7). Inputs staged under the job dir; per-run face boxes via `--saved_coord` (pkl); the headroom guard extended to `lipsync` (≥10 GiB); metering row `flow=lipsync, model=musetalk-v1.5, kind=mpix_frames` (one diffusion frame per output frame). Submit-time 400s: missing `video`/`audio`, malformed `face_box`. QA `media-pipeline/qa_films_b4.py` **23/23 PASS** (TTS line + talking-head clip: deterministic lip-motion alignment at 3 timestamps — lower face re-rendered MSE 185–248 vs upper-face MSE 8–11 preserved, mouth MAD 3.2–8.2; audio pass-through intact via `/info`; all 400 paths; metering row; regression `/health` + `/montage` done — log `logs/qa_b4.log`). |
 | 2026-11-27 | **Films B5: `/montage` generic video → montage grid** (plan `media-pipeline/films_plan_matrix.md`; strictly additive). `POST /montage` `{source, n?=9, label?=true, width?=480, height?=270}` (ffmpeg only, no GPU) — n even-spaced frames (inclusive ends; last clamped 100 ms before the end via the shared `_even_frame_times()`) → a **grid PNG** of `cols=ceil(√n)` × `rows=ceil(n/cols)` cells (default 9 = 3×3), each cell scaled to `width×height` with an optional index+timestamp label; the last row is padded with black cells so `vstack` rows are uniform. `n` ∈ [2,36] (out of range / non-int / missing source → clean 400 at submit). Reuses the B3 `_extract_even_frames()` helper (no new code path for frame extraction). Fun tool + long-render review (one image → one vision call). QA `media-pipeline/qa_films_b5.py` **22/22 PASS** (60 s clip: n=9 3×3 dims 1440×810 + 9 evenly spaced timestamps correct vs `/info`, n=4 2×2, n=5 3×2 with 1 black pad cell, label=false, all 400 paths). Regression: `/health` + `/trim` + `/freeze` + `/qc_montage` (shared-helper flow) all done (13/13, log `logs/regress_b5.log`). |

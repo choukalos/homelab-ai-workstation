@@ -5,7 +5,14 @@
 > `mcp_media` (verified 2026-11-29 via `/mcp-rest/tools/list`): B1 `media_project_*`
 > (8/8), B2 `media_animatic`/`media_extract_frame` + `media_generate_shot` `end_keyframe`
 > + `media_assemble` `lut`/`grain`, B3 `media_qc_montage`, B4 `media_lipsync`,
-> B5 `media_montage`. ⚠️ **Source drift:** none of these tools are in the harness
+> B5 `media_montage`. **P0 creative store flip (2026-11-29, commit `8e843ed`):** the
+> project store is now **NAS-canonical** on the lego *workspace* share
+> (`//lego.local/workspace/creative-studio/projects/`) — `media_project_list`
+> reports the new `nas_root`; `media_project_get` shape unchanged; film flows
+> verified unchanged. **Thor-side follow-up:** `media_project_create` needs the
+> `kind` param passed through (REST accepts `film|comic|song|album|art|story|
+> presentation`; default `film`). Detail: `p0_creative_store_matrix_todo.md`.
+> ⚠️ **Source drift:** none of these tools are in the harness
 > `mcp/servers/media` (main) — the deployed image is ahead of the repo; reconcile
 > before the next mcp_media rebuild or the tools will be lost.**
 > Source of truth for `mcp_media`: `mcp/servers/media` in
@@ -31,14 +38,14 @@
 
 | Tool | Pipeline endpoint | Notes |
 |---|---|---|
-| `media_project_create(slug, title)` | `POST /projects` | sync |
-| `media_project_list()` | `GET /projects` | sync |
-| `media_project_get(slug)` | `GET /projects/{slug}` | sync — includes approval state + nas_sync |
+| `media_project_create(slug, title)` | `POST /projects` | sync — **P0 follow-up:** pass through `kind` (default `film`) for non-film creative projects |
+| `media_project_list()` | `GET /projects` | sync — canonical mode: union of local + NAS; `nas_root` = the workspace-share store |
+| `media_project_get(slug)` | `GET /projects/{slug}` | sync — includes approval state + nas_sync; hydrates from the NAS when local is missing/stale (shape unchanged) |
 | `media_project_asset(slug, path, file)` | `POST /projects/{slug}/assets` | sync — register char sheet / env plate / keyframe / voice ref (local file path or upload) |
 | `media_project_shotplan(slug, shotplan)` | `POST/GET /projects/{slug}/shotplan` | sync — pass-through; 400s carry field errors |
 | `media_project_storyboard_pages(slug, per_page=6)` | `POST /projects/{slug}/storyboard_pages` | job (ffmpeg-only, fast) — returns page paths; client `media_fetch`es them for human review |
-| `media_project_approve(slug, what="storyboard", note?)` | `POST /projects/{slug}/approve` | sync — the gate |
-| `media_project_sync(slug)` | `POST /projects/{slug}/sync` | sync — force NAS mirror |
+| `media_project_approve(slug, what="storyboard", note?)` | `POST /projects/{slug}/approve` | sync — the gate (P0: per-kind gates — film `storyboard`; story/presentation `outline`; comic `thumbnails` + `page_<n>`; album `concept`; art `spec`) |
+| `media_project_sync(slug)` | `POST /projects/{slug}/sync` | sync — force push to the canonical NAS store |
 
 ### B2
 
