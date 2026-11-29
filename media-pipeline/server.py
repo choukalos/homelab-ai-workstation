@@ -1843,8 +1843,12 @@ def flow_montage_image(payload: dict, jid: str):
     for r in range(rows):
         row_inputs = "".join(f"[v{r * cols + c}]" for c in range(cols))
         if cols == 1:
-            # single column: the row IS the cell (hstack needs >= 2 inputs)
-            row_labels.append(f"v{r * cols}")
+            # single column: the row IS the cell (hstack needs >= 2 inputs);
+            # null passthrough keeps row_filters non-empty so the
+            # filtergraph has no empty ';'-joined segment (ffmpeg: "No such
+            # filter: ''").
+            row_filters.append(f"[v{r * cols}]null[row{r}]")
+            row_labels.append(f"row{r}")
         elif rows == 1:
             # single row: hstack writes the final output directly
             # (vstack needs >= 2 inputs)

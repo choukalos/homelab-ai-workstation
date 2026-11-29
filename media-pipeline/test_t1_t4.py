@@ -141,6 +141,28 @@ class TestT1MontageImage:
         assert "vstack=inputs=1" not in fc
         assert fc.endswith("hstack=inputs=2[out]")
 
+    def test_single_column_grid_filtergraph(self):
+        """Regression (2026-11-29): cols=1 left row_filters empty, so the
+        filtergraph had an empty ';'-joined segment and ffmpeg failed with
+        'No such filter: ""'. Single-column rows must pass through null."""
+        from pathlib import Path
+        from server import flow_montage_image
+        png = {"duration_s": 0.0, "width": 1280, "height": 720, "fps": None,
+               "video_codec": "png", "audio_codecs": [], "size_bytes": 6507,
+               "bitrate_bps": 0}
+        with patch("server._resolve_src", side_effect=lambda p: Path(p)), \
+             patch("server._probe_summary", return_value=png), \
+             patch("server.run_ffmpeg") as mock_ff:
+            res = flow_montage_image(
+                {"images": ["/x/panel0.png", "/x/panel1.png"],
+                 "cols": 1, "rows": 2}, "test_jid")
+        assert res["grid"] == "1x2"
+        args = mock_ff.call_args[0][0]
+        fc = args[args.index("-filter_complex") + 1]
+        assert ";;" not in fc  # no empty filter segment
+        assert "hstack=inputs=1" not in fc
+        assert fc.endswith("vstack=inputs=2[out]")
+
     def test_flow_rejects_non_image(self):
         from pathlib import Path
         from server import flow_montage_image
