@@ -1,22 +1,39 @@
-"""Film project store — the "project bible" (films plan B1).
+"""Creative project store — the "project bible" (films plan B1, P0 creative
+store 2026-11-29).
 
-One dir per film under RUN_DIR/media_projects (env MEDIA_PROJECTS_ROOT),
-mirrored append-only to the NAS (env MEDIA_NAS_ROOT, default
-/mnt/lego/media_projects). Local is the source of truth; the NAS copy is
-permanent (rsync --ignore-existing, never --delete — deletions on Matrix do
-NOT propagate).
+One dir per project under PROJECTS_ROOT (env MEDIA_PROJECTS_ROOT, default
+RUN_DIR/media_projects), one per kind (film | comic | song | album | art |
+story | presentation; default film).
+
+Two storage modes (env CREATIVE_STORE_ROOT):
+
+  CANONICAL (set, e.g. /mnt/lego-media-store/creative-studio/projects):
+    the NAS share at CREATIVE_STORE_ROOT is the durable, cross-machine store.
+    The local PROJECTS_ROOT is a rebuildable working cache:
+      - hydrate on load: local missing/stale (NAS project.json newer, beyond
+        _MTIME_TOL_S) -> pull the project from the NAS (NAS wins);
+      - push after every mutation (rsync -rt, never --delete: a local cache
+        deletion must never destroy canonical data).
+    NAS failure never fails a mutation: nas_sync.pending + hourly retry
+    (status-quo semantics; the local copy is rebuildable).
+
+  LEGACY (unset): local is the source of truth, mirrored append-only to the
+    NAS (env MEDIA_NAS_ROOT, default /mnt/lego/media_projects; rsync
+    --ignore-existing, never --delete). This is the rollback path. NOTE:
+    since the P0 flip (2026-11-29) /mnt/lego/media_projects is a stale legacy
+    copy — the backup chain may still replicate it; do not treat it as live.
 
 Single writer: every mutation goes through the service endpoints (see
 server.py routes /projects/...). This module owns the on-disk layout,
-project.json, shotplan validation, and the NAS mirror.
+project.json, shotplan validation, and the NAS mirror/hydration.
 
-Layout (per project):
-  project.json        {slug,title,status,created,updated,approval,nas_sync,assets}
+Layout (per project, film kind):
+  project.json        {slug,title,kind,status,created,updated,approval,nas_sync,assets}
   bible/characters/<char_id>/, bible/environments/<env_id>/, bible/voices/
   storyboard/         script.md, shotplan.json, keyframes/, pages/
   production/         clips/ (takes never overwritten), audio/, final/
   takes.json          {shot_id: [{job_id,seed,prompt,model,path,active}]}
-"""
+Other kinds use their own conventional sections (KIND_SECTIONS)."""
 import json
 import os
 import re
@@ -29,8 +46,68 @@ from pathlib import Path
 
 RUN_DIR = Path("/home/chuck/data/comfyui/run")
 PROJECTS_ROOT = Path(os.environ.get("MEDIA_PROJECTS_ROOT", str(RUN_DIR / "media_projects")))
-NAS_ROOT = Path(os.environ.get("MEDIA_NAS_ROOT", "/mnt/lego/media_projects"))
+# P0 creative store (2026-11-29): when CREATIVE_STORE_ROOT is set, that NAS
+# path is the CANONICAL store and PROJECTS_ROOT is a rebuildable cache.
+# Unset = legacy mode (local truth + append-only mirror to MEDIA_NAS_ROOT).
+CREATIVE_STORE_ROOT = os.environ.get("CREATIVE_STORE_ROOT", "").strip()
+CANONICAL = bool(CREATIVE_STORE_ROOT)
+NAS_ROOT = Path(CREATIVE_STORE_ROOT) if CANONICAL else Path(os.environ.get("MEDIA_NAS_ROOT", "/mnt/lego/media_projects"))
 SLUG_RE = re.compile(r"^[a-z0-9_]{1,64}$")
+# CIFS mtime is truncated to 100 ns and the NAS clock may skew slightly;
+# hydration only pulls when the NAS project.json is newer than local's by
+# MORE than this (single-writer system: distinct mutations are human-paced).
+_MTIME_TOL_S = 2.0
+
+# ------------------------------------------------------------------ kinds
+# P0 creative store (2026-11-29): project kind + conventional per-kind asset
+# sections (validated on upload, not via new endpoints) + approval gates.
+KINDS = ("film", "comic", "song", "album", "art", "story", "presentation")
+KIND_SECTIONS = {
+    "film": ("bible", "storyboard", "production"),
+    "story": ("story-bible", "drafts", "critiques"),
+    "comic": ("characters", "art-direction", "panels", "pages", "exports"),
+    "song": ("briefs", "takes", "masters", "artwork"),
+    "album": ("briefs", "takes", "masters", "artwork"),
+    "art": ("reference-boards", "art-direction", "candidates", "approved"),
+    "presentation": ("outline", "slides"),
+}
+# Per-kind subdir skeleton created by create() (film = the B1 layout).
+KIND_SUBDIRS = {
+    "film": ("bible/characters", "bible/environments", "bible/voices",
+             "storyboard/keyframes", "storyboard/pages",
+             "production/clips", "production/audio", "production/final"),
+    "story": ("story-bible/characters", "drafts", "critiques"),
+    "comic": ("characters", "art-direction", "panels", "pages", "exports"),
+    "song": ("briefs", "takes", "masters", "artwork"),
+    "album": ("briefs", "takes", "masters", "artwork"),
+    "art": ("reference-boards", "art-direction", "candidates", "approved"),
+    "presentation": ("outline", "slides"),
+}
+# Static approval gates per kind; comic additionally accepts page_<n>.
+KIND_GATES = {
+    "film": frozenset({"storyboard"}),
+    "story": frozenset({"outline"}),
+    "comic": frozenset({"thumbnails"}),
+    "album": frozenset({"concept"}),
+    "art": frozenset({"spec"}),
+    "presentation": frozenset({"outline"}),
+    "song": frozenset(),
+}
+_PAGE_GATE_RE = re.compile(r"^page_\d+$")
+
+
+def _kind_of(meta: dict) -> str:
+    """Project kind (legacy projects without a kind are film)."""
+    k = meta.get("kind", "film")
+    return k if k in KINDS else "film"
+
+
+def _valid_gate(kind: str, what: str) -> bool:
+    if kind == "film":
+        return what == "storyboard"
+    if what in KIND_GATES.get(kind, frozenset()):
+        return True
+    return kind == "comic" and bool(_PAGE_GATE_RE.match(what))
 
 # NAS sync is best-effort and never blocks a mutation. A CIFS share is
 # visible from inside the container only while the host automount is active;
@@ -91,13 +168,30 @@ def project_dir(slug: str) -> Path:
 
 def exists(slug: str) -> bool:
     try:
+        _hydrate(slug)
         return (project_dir(slug) / "project.json").is_file()
     except ValueError:
         return False
 
 
 def list_projects() -> list[dict]:
-    """[{slug, title, status, updated, nas_pending}] for GET /projects."""
+    """[{slug, title, status, updated, nas_pending}] for GET /projects.
+    Canonical mode: union of local + NAS slugs — NAS-only projects are
+    hydrated into the cache first so the listing reflects the canonical
+    store."""
+    if CANONICAL:
+        try:
+            nas_slugs = {p.name for p in NAS_ROOT.iterdir()
+                         if p.is_dir() and (p / "project.json").is_file()}
+        except OSError:
+            nas_slugs = set()
+        try:
+            local_slugs = {p.name for p in PROJECTS_ROOT.iterdir()
+                           if p.is_dir() and (p / "project.json").is_file()}
+        except OSError:
+            local_slugs = set()
+        for slug in sorted(nas_slugs - local_slugs):
+            _hydrate(slug)
     out = []
     try:
         entries = sorted(PROJECTS_ROOT.iterdir())
@@ -119,7 +213,8 @@ def list_projects() -> list[dict]:
 
 
 def load(slug: str) -> dict:
-    p = project_dir(slug) / "project.json"
+    p = project_dir(slug) / "project.json"  # validates slug (ValueError)
+    _hydrate(slug)
     if not p.is_file():
         raise FileNotFoundError(f"project not found: {slug}")
     return json.loads(p.read_text())
@@ -148,15 +243,17 @@ def _open_up(d: Path) -> None:
         pass
 
 
-def create(slug: str, title: str) -> dict:
+def create(slug: str, title: str, kind: str = "film") -> dict:
     """Create the project dir tree + project.json. Raises ValueError (bad
-    slug) / FileExistsError (slug taken)."""
+    slug/kind) / FileExistsError (slug taken, locally or on the NAS)."""
+    if kind not in KINDS:
+        raise ValueError(f"invalid kind {kind!r} (use one of {list(KINDS)})")
     root = project_dir(slug)
     if (root / "project.json").exists():
         raise FileExistsError(f"project exists: {slug}")
-    for sub in ("bible/characters", "bible/environments", "bible/voices",
-                "storyboard/keyframes", "storyboard/pages",
-                "production/clips", "production/audio", "production/final"):
+    if _hydrate(slug):  # exists on the NAS but not in the local cache
+        raise FileExistsError(f"project exists: {slug}")
+    for sub in KIND_SUBDIRS[kind]:
         (root / sub).mkdir(parents=True, exist_ok=True)
     for d in [root, *root.rglob("*")]:
         if d.is_dir():
@@ -164,10 +261,12 @@ def create(slug: str, title: str) -> dict:
     meta = _touch({
         "slug": slug,
         "title": title,
+        "kind": kind,
         "status": "draft",
         "created": _iso_now(),
         "updated": None,
-        "approval": {"storyboard": None, "by": None, "note": None},
+        "approval": {"storyboard": None, "by": None, "note": None}
+        if kind == "film" else {"gates": {}},
         "nas_sync": {"last": None, "ok": None, "pending": False, "files": 0},
         "assets": {},
     })
@@ -299,13 +398,27 @@ def validate_shotplan(sp: dict) -> tuple[list[str], list[dict]]:
 
 
 def approve(slug: str, what: str, note: str | None = None, by: str | None = None) -> dict:
-    """Set an approval gate (idempotent). v1: what='storyboard' only."""
-    if what != "storyboard":
-        raise ValueError(f"unknown approval target {what!r} (v1: 'storyboard' only)")
+    """Set an approval gate (idempotent). film: what='storyboard' (legacy
+    shape; status -> storyboard_approved). Other kinds: per-kind gates
+    (story/presentation: outline; comic: thumbnails + page_<n>; album:
+    concept; art: spec) recorded under approval.gates; status -> approved."""
     meta = load(slug)
+    kind = _kind_of(meta)
     ts = _iso_now()
-    meta["approval"] = {"storyboard": ts, "by": by or "unknown", "note": note or ""}
-    meta["status"] = "storyboard_approved"
+    if kind == "film":
+        if what != "storyboard":
+            raise ValueError(f"unknown approval target {what!r} (v1: 'storyboard' only)")
+        meta["approval"] = {"storyboard": ts, "by": by or "unknown", "note": note or ""}
+        meta["status"] = "storyboard_approved"
+    else:
+        if not _valid_gate(kind, what):
+            gates = sorted(KIND_GATES.get(kind, frozenset()))
+            extra = " + page_<n>" if kind == "comic" else ""
+            raise ValueError(f"unknown approval target {what!r} for kind {kind!r} "
+                             f"(gates: {', '.join(gates) or 'none'}{extra})")
+        meta["approval"].setdefault("gates", {})[what] = {
+            "ts": ts, "by": by or "unknown", "note": note or ""}
+        meta["status"] = "approved"
     save(slug, _touch(meta))
     nas_sync(slug)
     return meta
@@ -349,6 +462,47 @@ def _nas_mounted() -> bool:
         return False
 
 
+def _hydrate(slug: str) -> bool:
+    """Canonical mode: pull the project from NAS_ROOT into the local cache
+    when the cache is missing or stale (NAS project.json newer than local's
+    beyond _MTIME_TOL_S — NAS wins). No --delete: a partial NAS tree must
+    never wipe local files. Never raises; True if a pull happened."""
+    if not CANONICAL or not SLUG_RE.match(slug):
+        return False
+    try:
+        nas_pj = NAS_ROOT / slug / "project.json"
+        loc_pj = PROJECTS_ROOT / slug / "project.json"
+        if not _nas_mounted() or not nas_pj.is_file():
+            return False
+        if loc_pj.is_file() and \
+                nas_pj.stat().st_mtime <= loc_pj.stat().st_mtime + _MTIME_TOL_S:
+            return False  # cache is current (or newer — pending push)
+        with _SYNC_LOCK:  # serialize with pushes (same CIFS path)
+            (PROJECTS_ROOT / slug).mkdir(parents=True, exist_ok=True)
+            r = subprocess.run(
+                ["rsync", "-rt", "--modify-window=1", f"--timeout={_NAS_IO_TIMEOUT_S}",
+                 str(NAS_ROOT / slug) + "/", str(PROJECTS_ROOT / slug) + "/"],
+                capture_output=True, text=True, timeout=_NAS_IO_TIMEOUT_S * 3)
+        if r.returncode != 0:
+            return False
+        # Restore the service/comfy-writable modes create() establishes
+        # (_open_up): CIFS has no real unix modes, so a hydrated tree comes
+        # back root-owned 755/644 — comfy (uid 1024, storyboard-page/clip
+        # writes in comfyui_backend) could not write into 755 dirs nor
+        # overwrite root-owned 644 files (ffmpeg -y on existing pages).
+        for d in [PROJECTS_ROOT / slug, *(PROJECTS_ROOT / slug).rglob("*")]:
+            if d.is_dir():
+                _open_up(d)
+            else:
+                try:
+                    os.chmod(d, 0o666)
+                except OSError:
+                    pass
+        return True
+    except Exception:  # noqa: BLE001 - hydration must never fail a read
+        return False
+
+
 def _count_files(root: Path) -> int:
     n = 0
     try:
@@ -361,12 +515,17 @@ def _count_files(root: Path) -> int:
 
 
 def nas_sync(slug: str, force: bool = False) -> dict:
-    """Append-only rsync of the project dir to the NAS. Never raises — a NAS
-    failure must never fail a job. The mount probe ALWAYS runs (even for
-    forced syncs): an unmounted share leaves a plain local dir behind, and
-    rsyncing into it would silently write to the wrong place. On failure:
-    nas_sync.pending=true, retried on the next mutation + the hourly
-    retention-loop pass. `force` is accepted for API symmetry (sync now)."""
+    """Push the project dir to the NAS. Never raises — a NAS failure must
+    never fail a job. The mount probe ALWAYS runs (even for forced syncs):
+    an unmounted share leaves a plain local dir behind, and rsyncing into it
+    would silently write to the wrong place. On failure: nas_sync.pending=
+    true, retried on the next mutation + the hourly retention-loop pass.
+    `force` is accepted for API symmetry (sync now).
+
+    Flags by mode: canonical = `-rt --modify-window=1` (update changed
+    files, add new, never --delete — a local cache deletion must never
+    destroy canonical data); legacy = `-a --ignore-existing` (append-only
+    mirror)."""
     if not exists(slug):
         return {"ok": False, "pending": False, "reason": "project not found"}
     root = project_dir(slug)
@@ -384,8 +543,12 @@ def nas_sync(slug: str, force: bool = False) -> dict:
     try:
         with _SYNC_LOCK:
             dest.parent.mkdir(parents=True, exist_ok=True)
+            if CANONICAL:
+                flags = ["-rt", "--modify-window=1"]
+            else:
+                flags = ["-a", "--ignore-existing"]
             r = subprocess.run(
-                ["rsync", "-a", "--ignore-existing", f"--timeout={_NAS_IO_TIMEOUT_S}",
+                ["rsync", *flags, f"--timeout={_NAS_IO_TIMEOUT_S}",
                  str(root) + "/", str(dest) + "/"],
                 capture_output=True, text=True, timeout=_NAS_IO_TIMEOUT_S * 3)
         if r.returncode != 0:

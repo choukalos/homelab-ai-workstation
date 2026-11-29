@@ -3295,15 +3295,20 @@ def _render_storyboard_pages(slug: str, per_page: int, page_size: str) -> dict:
 
 @app.post("/projects")
 def api_projects_create(payload: dict):
-    """Create a film project (the "project bible" dir + project.json)."""
+    """Create a project (the "project bible" dir + project.json).
+    Optional `kind`: film (default) | comic | song | album | art | story |
+    presentation — selects the per-kind dir layout + approval gates."""
     slug = str(payload.get("slug", "")).strip()
     title = str(payload.get("title", "")).strip() or slug
+    kind = str(payload.get("kind", "film")).strip()
     if not projects.SLUG_RE.match(slug):
         raise HTTPException(400, "slug must match [a-z0-9_] (1-64 chars)")
     try:
-        meta = projects.create(slug, title)
+        meta = projects.create(slug, title, kind)
     except FileExistsError:
         raise HTTPException(409, f"project exists: {slug}")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     projects.nas_sync(slug)  # initial mirror (best-effort; sets pending on failure)
     return {"slug": slug, "project": str(projects.project_dir(slug)),
             "status": meta["status"], "nas_sync": meta["nas_sync"]}
@@ -3325,11 +3330,11 @@ def api_projects_get(slug: str):
     except FileNotFoundError:
         raise HTTPException(404, f"project not found: {slug}")
     root = projects.project_dir(slug)
+    # Per-kind layout: count files in every top-level section (film projects
+    # yield exactly bible/storyboard/production — the pre-P0 shape).
     tree = {}
-    for top in ("bible", "storyboard", "production"):
-        d = root / top
-        n = sum(1 for p in d.rglob("*") if p.is_file()) if d.is_dir() else 0
-        tree[top] = n
+    for top in sorted(p for p in root.iterdir() if p.is_dir()):
+        tree[top.name] = sum(1 for p in top.rglob("*") if p.is_file())
     tp = root / "takes.json"
     takes = json.loads(tp.read_text()) if tp.is_file() else {}
     return {**meta, "tree": tree, "takes": takes}
@@ -3346,6 +3351,16 @@ async def api_projects_assets(slug: str, path: str = Form(...),
     rel = str(path).strip().lstrip("/")
     if not rel or ".." in Path(rel).parts:
         raise HTTPException(400, "path must be project-relative (no '..')")
+    # P0 creative store: non-film kinds must stay inside their conventional
+    # sections (film is left unvalidated — pre-P0 behavior, exactly).
+    meta = projects.load(slug)
+    kind = projects._kind_of(meta)
+    if kind != "film":
+        sections = projects.KIND_SECTIONS[kind]
+        if not any(rel == s or rel.startswith(s + "/") for s in sections):
+            raise HTTPException(
+                400, f"path for kind {kind!r} must be under one of: "
+                     f"{', '.join(sections)}")
     proj_root = projects.project_dir(slug).resolve()
     dest = (proj_root / rel).resolve()
     if not str(dest).startswith(str(proj_root) + "/"):
@@ -3386,7 +3401,9 @@ def api_projects_shotplan_get(slug: str):
 @app.post("/projects/{slug}/storyboard_pages")
 def api_projects_storyboard_pages(slug: str, payload: dict):
     """Render labeled grid pages from the shotplan + existing keyframes
-    (ffmpeg-only; missing keyframes -> placeholder cell). Sync, not a job."""
+    (ffmpeg-only; missing keyframes -> placeholder cell). Sync, not a job.
+    Pages are a mutation — push to the NAS after a successful render
+    (canonical store: the NAS must reflect every mutation)."""
     if not projects.exists(slug):
         raise HTTPException(404, f"project not found: {slug}")
     try:
@@ -3400,15 +3417,19 @@ def api_projects_storyboard_pages(slug: str, payload: dict):
     except (TypeError, ValueError) as e:
         raise HTTPException(400, str(e))
     try:
-        return _render_storyboard_pages(slug, per_page, page_size)
+        out = _render_storyboard_pages(slug, per_page, page_size)
     except (FileNotFoundError, ValueError) as e:
         raise HTTPException(400, str(e))
+    projects.nas_sync(slug)  # best-effort; sets pending on failure
+    return out
 
 
 @app.post("/projects/{slug}/approve")
 def api_projects_approve(slug: str, payload: dict):
-    """Set the storyboard approval gate (status -> storyboard_approved;
-    idempotent). The anti-suck-atude gate: no draft video before this."""
+    """Set an approval gate (idempotent). film: what='storyboard' (the
+    anti-suck-atude gate: no draft video before this). Other kinds:
+    per-kind gates (story/presentation: outline; comic: thumbnails +
+    page_<n>; album: concept; art: spec)."""
     if not projects.exists(slug):
         raise HTTPException(404, f"project not found: {slug}")
     what = str(payload.get("what", "")).strip()

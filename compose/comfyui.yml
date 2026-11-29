@@ -76,6 +76,11 @@ services:
       - WAN_UNET_LOADER=gguf
       - WAN_T5_DEVICE=cpu
       - WAN_METERING_LABEL=wan2.2-14b-i2v-gguf-q8
+      # P0 creative store flip (2026-11-29): NAS-canonical project store.
+      # Local /home/chuck/data/comfyui/run/media_projects becomes a
+      # rebuildable cache (hydrate on load, push after mutation). Rollback:
+      # unset this (legacy mode: local truth + mirror to /mnt/lego).
+      - CREATIVE_STORE_ROOT=/mnt/lego-media-store/creative-studio/projects
       # After changing: docker compose -f compose/comfyui.yml --profile image up -d
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -86,6 +91,9 @@ services:
       # automount leaves a plain local dir — writes there would be wrong), so
       # an unmounted share degrades to nas_sync.pending, never a bad write.
       - /mnt/lego:/mnt/lego
+      # P0 creative store (2026-11-29): NAS-canonical project store on the
+      # workspace share (same automount + probe pattern as /mnt/lego).
+      - /mnt/lego-media-store:/mnt/lego-media-store
       - /home/chuck/homelab/.env:/home/chuck/homelab/.env:ro
 
   # Films B4 (2026-11-27): MuseTalk v1.5 lip-sync worker — the /lipsync GPU 1
