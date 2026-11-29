@@ -1,10 +1,19 @@
 # Experiment Results
 
-## ⏳ Experiment 10: Qwen3.8-Flash-Next via Strata (2026-11-28) — PIVOT from the llama.cpp x8 run
+## ❌ Experiment 10: Qwen3.8-Flash-Next via Strata (2026-11-28) — PIVOT from the llama.cpp x8 run
 
-**Status: OPEN — compose + profile in place (`compose/experiments/qwen38-flash-next-strata.yml`,
-`models/profiles/experiment-qwen38-flash-next-strata.yaml`), bench script fixed, pre-download +
-first launch pending (agent-down window).**
+**Status: CLOSED 2026-11-29 (UTC) — NOT PROMOTED. Decision (Chuck): keep the bumped 27B
+daily driver.** On 62 GB RAM no QNF path meets the daily-driver bar WITH the media
+pipeline running on GPU 1: the llama.cpp path hit the VRAM wall (2 × 200K unachievable —
+weights+overhead ≈ 70 GB, see the KV-quant research pass below), and Strata IQ3_XXS
+(~49 GB RAM) fits only with the media pipe stopped. Running QNF as a daily alongside the
+GPU 1 media stack requires the **128 GB RAM upgrade** (Strata NVFP4: 93.6% top-1 match
+with Q8_0, 177–191 tok/s on the 5090 anchor; Unsloth 4–8 bit tiers). The Strata first
+launch + bench were never run — the 76 GB IQ3_XXS pre-download was skipped. Experiment
+artifacts removed per convention (3 experiment compose files + 4 profiles, all
+recreatable from this record); the ~175 GB QNF weights on disk are RETAINED (reusable
+after a 128 GB upgrade — Swift 1.5 IQ4_XS 91 GB runs on Strata with all experts in RAM
+at that tier). Full record below.
 
 ### 2026-11-28 — the llama.cpp x8 run (Phase 5, first attempt)
 
@@ -92,14 +101,92 @@ scripts/daily_candidate_bench.sh --label strata-iq3xxs \
 - Compare to: Phase 0b x16 baseline (291.4 tok/s short ctx), the 2026-11-28 x8 llama.cpp run
   (292.0 tok/s short ctx), and the NVFP4 27B baseline (123.95 tok/s).
 
-### Open items
+### Open items — CLOSED 2026-11-29 (decision: keep the 27B daily)
 
-- [ ] Pre-download the 76 GB IQ3_XXS shards (host, HF token)
-- [ ] First launch + aliases runbook + /v1/models verify
-- [ ] Bench run (above) + long-context needle test
-- [ ] Quality pass (coding agent work, tool-calling, vision) vs the IQ4_XS short-context 4/5
-- [ ] Decision: promote Strata-QNF to `daily` (profile + mode + LiteLLM alias unchanged) or
-      keep the bumped NVFP4 27B; archive the loser to `state/experiment_archive.md`
+- [x] ~~Pre-download the 76 GB IQ3_XXS shards~~ — skipped (experiment closed before launch)
+- [x] ~~First launch + aliases runbook + /v1/models verify~~ — not run
+- [x] ~~Bench run (above) + long-context needle test~~ — not run
+- [x] ~~Quality pass (coding agent work, tool-calling, vision) vs the IQ4_XS 4/5~~ — not run
+- [x] Decision: **keep the bumped NVFP4 27B** — QNF not promotable on 62 GB RAM with the
+      media pipeline running on GPU 1; revisit only after a 128 GB RAM upgrade. Archived
+      to `state/experiment_archive.md`; experiment compose + profile artifacts removed.
+
+### 2026-11-28 — KV-quant research pass (what to try with QNF)
+
+**Clarification: "IQ3_XXS" is a WEIGHTS quant, not a KV quant.** It is the Strata-tier
+weight quant (experts pinned in RAM). llama.cpp KV-cache types are a separate axis
+(`--cache-type-k/v`): f16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1 (+f8_e4m3 in newer
+builds). `iq4_xs` is NOT a supported KV type, and `iq4_nl` is effectively unusable on
+CUDA (no flash-attention kernel compiles for it — prefill 104 tok/s vs ~4,600; sotaaz
+2026-10-04, llama.cpp b11390).
+
+**Measured VRAM wall (from the 11-28 x8 run):** 70.6–71.1 GB used with weights +
+overhead + 4×~46K k8v4 KV (~0.85 GB) + mmproj ⇒ IQ4_XS weights + overhead alone ≈
+69.7–70.2 GB (the ~66 GB GPU-resident is ~7 GB above the 57.5–64 GB paper estimate in
+the compose header). Consequences:
+
+| Config (llama.cpp) | 2×200K KV | Total VRAM | Fits 72 GB? |
+|---|---|---|---|
+| IQ4_XS + k8v4 (current) | 4.6 GB | ~74.3 GB | ❌ ~2.5 GB over |
+| IQ4_XS + k4v4 | ~2.7 GB | ~72.4 GB | ❌ over / zero headroom |
+| IQ4_XS + iq4_xs-K (hypothetical) | ~2.2 GB | ~71.9 GB | ❌ at the wall, no margin |
+
+**KV quant alone cannot rescue the IQ4_XS llama.cpp path** — the binding constraint is
+weights-on-GPU, not KV. KV quant on QNF is also worth less on speed than on dense
+models: QSA sparse attention bounds per-token KV reads to the ~2048-token budget, so
+the depth-scaling decode penalty measured for dense attention (sotaaz: q8_0 at 56% of
+f16 speed at 64K depth) likely does not apply the same way. Its value here is memory,
+not speed.
+
+**KV-quant quality/speed reference (sotaaz, Qwen3-8B, A100, b11390):** q8_0 =
+perplexity within 0.1% of f16, ~56% of f16 decode at 64K depth; q4_0 = +0.5–1.1%
+perplexity, ~53% (nearly same speed as q8_0, ~1.1 GiB less at 32K); mixed q8_0/q4_0
+(k8v4) measured SLOWER than either equal pair (33.8 vs 44.3/42.4 tok/s) — the k8v4
+choice in our compose predates that measurement; q5_1 (35% speed), bf16 (same memory
+as f16, half speed), f8_e4m3 (8–10× worse quality than q8_0, 12–13% slower) all
+unfavorable.
+
+**Options ranked for the 2×200K requirement:**
+1. **Strata IQ3_XXS (Swift 1.5) — chosen pivot.** RAM-bound (43 GB pinned experts,
+   ~49 GB total), VRAM trivial (2×200K k8v4 ≈ 2.3 GB; 72 GB card caches most experts
+   on-GPU). Precondition: media pipe stopped (see media RAM check below).
+2. **llama.cpp Swift IQ3_S GSQ-RCO (83.7 GB) — fallback, weights ALREADY DOWNLOADED**
+   (`/home/chuck/data/models/gguf/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-*.gguf`,
+   `compose/experiments/qwen38-flash-next-gsq-rco.yml` ready). ~64 GB GPU + ~20 GB
+   RAM: 2×200K k8v4 ≈ 69–70 GB (tight) or k4v4 ≈ 67–68 GB (comfortable). Simpler than
+   Strata; CPU-computed cold experts over PCIe x8 cost speed (anchor: coworker runs
+   IQ4_XS at ~75% RAM-resident, 2×256K, ~70 tok/s).
+3. **llama.cpp IQ4_XS + `--n-cpu-moe N`** — force ~5–8 GB of experts to CPU to free
+   VRAM for 2×200K k8v4. Works but hacky; Strata does this tiering properly.
+4. **vLLM** — not viable single-card (122 GB on-GPU even with PLE CPU offload).
+
+**New options from Strata docs (v0.2.23, checked 2026-11-28):**
+- **Coder variant** (ISTA-DASLab `Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF`, IQ1_M):
+  256 of 512 experts/layer kept, chosen on code data; shard 1 = 29.6 GB, ~32 GB RAM
+  total — fits WITH the media stack running. Authors: 91% of full model's SWE-bench
+  Verified, 99% LiveCodeBench; weaker outside code. Candidate if the daily driver is
+  mostly coding work.
+- **Gyro-M** (agentionai): 35 GB VRAM+RAM, "about IQ3_XXS quality with about 20% less
+  GPU memory"; slower than Q2_0 (16–21% on small cards).
+- **NVFP4 (Strata)**: ~80 GB RAM for all experts — needs the 128 GB RAM bump.
+- Vision on ≥24 GB cards runs on-GPU (~1–1.4 GB VRAM) — matches our VISION=on plan.
+
+**Media-pipeline system-RAM check (2026-11-28 20:40, live):**
+- ComfyUI (comfyui_backend) idle: 1.65 GB RSS, 334 MiB VRAM — the copywriter
+  (gemma4:31b, 21.7 GB of the 24 GB GPU 1) is holding the card; ComfyUI gets the
+  remainder.
+- T5 text encoder is CPU-pinned by design (`WAN_T5_DEVICE=cpu` in compose) →
+  ~5–11 GB system RAM during Wan video generation. This is the "spill into system
+  RAM" — expected, not a fault.
+- Copywriter: 21.7 GB VRAM + 4.4 GB RSS (mostly reclaimable mmap page cache);
+  unloads after 5 min idle (`OLLAMA_KEEP_ALIVE=5m`).
+- Host: 62 GiB total, 50.1 GiB available, 51.7 GB page cache (reclaimable — mostly
+  the 91 GB IQ4_XS shards + model files).
+- **Conclusion:** media stack ≈ 2 GB RAM idle, ≈ 12–15 GB during active video
+  generation. The Strata IQ3_XXS launch precondition (media pipe stopped) already
+  accounts for this: 43 GB pinned experts + active-media ~13 GB + OS/other > 62 GB ⇒
+  OOM. No config change needed; keep the precondition and don't run video jobs during
+  a Strata window.
 
 ---
 
@@ -654,5 +741,10 @@ to clients.
 > (now = the smaller-footprint 0.75 PARTIAL config via
 > `matrix-coder-partial`, verified by the Phase 4 drill,
 > `state/phase4_drill_20261121.log`).
+
+> **2026-11-29 (QNF closed):** the Phase 5 QNF experiment (Experiments 8/10) is CLOSED —
+> decision (Chuck): keep the bumped 27B daily driver (see the Experiment 10 header).
+> 2 × 200K concurrent with the GPU 1 media stack needs the 128 GB RAM upgrade; revisit
+> QNF only after that hardware change.
 
 > **2026-09-27 cleanup:** all artifacts for the done/superseded/dropped rounds were removed — 9 experiment compose files, 9 profiles, 7 stopped containers, ~88 GB re-downloadable weights (gemma-4-31b-it 59G, Qwen3.8-27B-FP8 29G, Qwen3-Next-80B 16M, 88plug W8A16 refs). This file is the permanent record of those results. Kept locally: Lorbus INT4 18G (live `qwen-long` mode), cyankiwi gemma-4-26B AWQ 17G (live Ollama), unsloth NVFP4 22G (daily driver).

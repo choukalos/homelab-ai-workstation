@@ -1,6 +1,6 @@
 # Add Card Plan — RTX 4000 Blackwell (24 GB) → Matrix as GPU 1
 
-> **Status: IN PROGRESS — card installed 2026-11-14; Phases 1–4 + 6 + 7 DONE; Phase 5 (QNF daily experiment) in flight — llama.cpp x8 run 2026-11-28 (short ctx 292 tok/s ≈ x16 baseline; long ctx FAILED: server auto-shrank to ~46k ctx × 4, VRAM wall) → **pivot to Strata (Experiment 10, 2026-11-28)**: compose + profile + fixed bench in place; pre-download + first launch + promotion decision outstanding (needs the Chuck-scheduled agent-down window).**
+> **Status: COMPLETE — card installed 2026-11-14; all phases done. Phase 5 (QNF daily experiment) CLOSED 2026-11-29 (UTC): the llama.cpp x8 run (short ctx 292 tok/s ≈ x16 baseline; long ctx FAILED — VRAM wall, server auto-shrank to ~46k ctx × 4) and the Strata pivot (Experiment 10, never launched) both failed the daily-driver bar on 62 GB RAM — **decision (Chuck): keep the bumped 27B daily; QNF needs the 128 GB RAM upgrade to run with the media pipeline on GPU 1**. Experiment artifacts archived (`state/experiment_archive.md`); the ~175 GB QNF weights retained for a post-upgrade revisit.**
 > Created 2026-11-13. Owners: **Chuck** (hardware actions, §5) · **agent** (phases, §6).
 > Companion docs: `docs/matrix_inventory.md`, `EXPERIMENTS_RESULTS.md` (Exp 7/8),
 > `media-pipeline/wan_shots_todo.md`, `docs/matrix_media_pipeline_api.md` §6.
@@ -398,8 +398,12 @@ candidate) *before* install. If good → proceed with confidence.
       concurrent decode unachievable under llama.cpp (VRAM wall → ctx auto-shrink).
       Continues via Strata (Experiment 10): 2 × 200K at PARALLEL=4, QSA probe at
       32K→229K ctx, bench + needle test pending.
-- [ ] Decision: promote QNF to `daily` (profile + mode + LiteLLM alias unchanged) or
-      keep the bumped 27B. Archive the loser to `state/experiment_archive.md`.
+- [x] Decision: **keep the bumped 27B** (2026-11-29, Chuck) — QNF not promotable on
+      62 GB RAM with the media pipeline running on GPU 1 (2 × 200K needs the 128 GB RAM
+      upgrade: Strata NVFP4 / Unsloth 4–8 bit tiers). QNF experiment closed; archived to
+      `state/experiment_archive.md`; the 27B daily (0.95/seqs5/256K) stays as `daily`.
+      Experiment compose + profile artifacts removed (weights retained for a
+      post-upgrade revisit).
 - [x] **Note (not a blocker): daily model settled** — Phase 6 is technically
       independent (GPU 1 services only; the media pipeline has no dependency on
       the daily model on GPU 0). The only coupling is scheduling: the Phase 5
