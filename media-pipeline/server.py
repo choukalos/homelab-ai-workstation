@@ -1211,6 +1211,18 @@ def _is_video(path) -> bool:
     return _probe_summary(path)["duration_s"] > 0
 
 
+def _probe_has_video_stream(probe: dict) -> bool:
+    """True if a _probe_summary() result shows a decodable video stream
+    (width+height set). _probe_summary flattens the ffprobe JSON — it has no
+    raw 'streams' list, so checks must use the flattened fields."""
+    return bool(probe.get("width") and probe.get("height"))
+
+
+def _probe_has_audio_stream(probe: dict) -> bool:
+    """True if a _probe_summary() result shows an audio stream."""
+    return bool(probe.get("audio_codecs"))
+
+
 def _resolve_src(p) -> Path:
     """Resolve a media_jobs-relative or absolute host path; must exist."""
     p = Path(str(p))
@@ -1795,9 +1807,9 @@ def flow_montage_image(payload: dict, jid: str):
     resolved = []
     for p in images:
         src = _resolve_src(p)
-        # Validate it's an image (ffprobe check)
-        probe = _probe_summary(src)
-        if not any(s.get("codec_type") == "video" for s in probe.get("streams", [])):
+        # Validate it's an image (ffprobe check: decodable video stream with
+        # dimensions — a still image reports one video stream, duration 0).
+        if not _probe_has_video_stream(_probe_summary(src)):
             raise ValueError(f"not an image: {p}")
         resolved.append(src)
     # Pad with black cells if needed
@@ -1827,11 +1839,25 @@ def flow_montage_image(payload: dict, jid: str):
             pad_f = ""
         parts.append(f"[{i}:v]scale={cell_w}:{cell_h}{dt}{pad_f}[v{i}]")
     row_filters = []
+    row_labels = []
     for r in range(rows):
         row_inputs = "".join(f"[v{r * cols + c}]" for c in range(cols))
-        row_filters.append(f"{row_inputs}hstack=inputs={cols}[row{r}]")
-    fc = ";".join(parts) + ";" + ";".join(row_filters) + ";" + \
-        "".join(f"[row{r}]" for r in range(rows)) + f"vstack=inputs={rows}[out]"
+        if cols == 1:
+            # single column: the row IS the cell (hstack needs >= 2 inputs)
+            row_labels.append(f"v{r * cols}")
+        elif rows == 1:
+            # single row: hstack writes the final output directly
+            # (vstack needs >= 2 inputs)
+            row_filters.append(f"{row_inputs}hstack=inputs={cols}[out]")
+            row_labels.append("out")
+        else:
+            row_labels.append(f"row{r}")
+            row_filters.append(f"{row_inputs}hstack=inputs={cols}[row{r}]")
+    if rows == 1:
+        fc = ";".join(parts) + ";" + ";".join(row_filters)
+    else:
+        fc = ";".join(parts) + ";" + ";".join(row_filters) + ";" + \
+            "".join(f"[{lbl}]" for lbl in row_labels) + f"vstack=inputs={rows}[out]"
     out = job / "montage_image.png"
     inputs = []
     for f in all_frames:
@@ -1850,7 +1876,7 @@ def flow_upscale_image(payload: dict, jid: str):
     """
     src = _resolve_src(payload["image"])
     probe = _probe_summary(src)
-    if not any(s.get("codec_type") == "video" for s in probe.get("streams", [])):
+    if not _probe_has_video_stream(probe):
         raise ValueError(f"not an image: {payload['image']}")
     pipeline = payload.get("pipeline", "a2")
     resolution = int(payload.get("resolution", 1080))
@@ -1869,11 +1895,10 @@ def flow_upscale_image(payload: dict, jid: str):
                                             seed=seed, prefix=prefix)
     elif pipeline == "a2":
         # For a2, compute target dims preserving aspect ratio
-        streams = [s for s in probe.get("streams", []) if s.get("codec_type") == "video"]
-        if not streams:
+        sw = int(probe.get("width") or 0)
+        sh = int(probe.get("height") or 0)
+        if not sw or not sh:
             raise ValueError("no video stream found (not an image?)")
-        sw = int(streams[0].get("width", 0))
-        sh = int(streams[0].get("height", 0))
         if sw >= sh:
             w, h = resolution, max(1, round(sh * resolution / sw / 2) * 2)
         else:
@@ -1889,9 +1914,8 @@ def flow_upscale_image(payload: dict, jid: str):
     out_path = Path(paths[0])
     # Get output dimensions
     out_probe = _probe_summary(out_path)
-    out_streams = [s for s in out_probe.get("streams", []) if s.get("codec_type") == "video"]
-    width = int(out_streams[0].get("width", 0)) if out_streams else 0
-    height = int(out_streams[0].get("height", 0)) if out_streams else 0
+    width = int(out_probe.get("width") or 0)
+    height = int(out_probe.get("height") or 0)
     return {"image": str(out_path), "width": width, "height": height}
 
 
@@ -1904,7 +1928,7 @@ def flow_separate_stems(payload: dict, jid: str):
     """
     src = _resolve_src(payload["audio"])
     probe = _probe_summary(src)
-    if not any(s.get("codec_type") == "audio" for s in probe.get("streams", [])):
+    if not _probe_has_audio_stream(probe):
         raise ValueError(f"no audio track: {payload['audio']}")
     model = payload.get("model", "htdemucs")
     if model not in ("htdemucs", "htdemucs_ft"):

@@ -101,6 +101,58 @@ class TestT1MontageImage:
         with pytest.raises(ValueError, match="2..36"):
             flow_montage_image({"images": ["/tmp/a.png"]}, "test_jid")
 
+    def test_image_check_uses_flattened_probe_fields(self):
+        """Regression (2026-11-29): the T1 image check originally read
+        probe.get('streams') — a key _probe_summary never returns (it
+        flattens the ffprobe JSON into width/height/video_codec/...), so
+        every file failed with 'not an image', including valid PNGs."""
+        from server import _probe_has_video_stream, _probe_has_audio_stream
+        png = {"duration_s": 0.0, "width": 1280, "height": 720, "fps": None,
+               "video_codec": "png", "audio_codecs": [], "size_bytes": 6507,
+               "bitrate_bps": 0}
+        assert _probe_has_video_stream(png) is True
+        wav = {"duration_s": 12.0, "width": None, "height": None, "fps": None,
+               "video_codec": None, "audio_codecs": ["pcm_s16le"],
+               "size_bytes": 384000, "bitrate_bps": 0}
+        assert _probe_has_video_stream(wav) is False
+        assert _probe_has_audio_stream(wav) is True
+        assert _probe_has_audio_stream(png) is False
+
+    def test_flow_accepts_valid_png_probe(self):
+        """A file whose _probe_summary shows width/height passes the
+        'not an image' check (the exact regression from the bug report)."""
+        from pathlib import Path
+        from server import flow_montage_image
+        png = {"duration_s": 0.0, "width": 1280, "height": 720, "fps": None,
+               "video_codec": "png", "audio_codecs": [], "size_bytes": 6507,
+               "bitrate_bps": 0}
+        with patch("server._resolve_src", side_effect=lambda p: Path(p)), \
+             patch("server._probe_summary", return_value=png), \
+             patch("server.run_ffmpeg") as mock_ff:
+            res = flow_montage_image(
+                {"images": ["/x/panel0.png", "/x/panel1.png"]}, "test_jid")
+        assert res["cells"] == 2
+        assert res["grid"] == "2x1"
+        # single-row grid: hstack writes [out] directly — vstack needs
+        # >= 2 inputs, so 'vstack=inputs=1' must never appear (regression:
+        # ffmpeg rejected it with 'Numerical result out of range').
+        args = mock_ff.call_args[0][0]
+        fc = args[args.index("-filter_complex") + 1]
+        assert "vstack=inputs=1" not in fc
+        assert fc.endswith("hstack=inputs=2[out]")
+
+    def test_flow_rejects_non_image(self):
+        from pathlib import Path
+        from server import flow_montage_image
+        wav = {"duration_s": 12.0, "width": None, "height": None, "fps": None,
+               "video_codec": None, "audio_codecs": ["pcm_s16le"],
+               "size_bytes": 384000, "bitrate_bps": 0}
+        with patch("server._resolve_src", side_effect=lambda p: Path(p)), \
+             patch("server._probe_summary", return_value=wav):
+            with pytest.raises(ValueError, match="not an image"):
+                flow_montage_image(
+                    {"images": ["/x/a.wav", "/x/b.wav"]}, "test_jid")
+
 
 class TestT2UpscaleImage:
     """T2: POST /upscale_image — still-image upscaler."""
