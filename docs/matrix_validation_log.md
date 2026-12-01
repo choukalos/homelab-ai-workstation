@@ -957,3 +957,36 @@ per-request spend logs, window 05:17–05:23Z (requester IP per row):
 transport; spend is attributed to the caller's test key with chuck's key
 unchanged (drift fully attributed to unrelated thor-side activity); keyless
 and revoked paths reject correctly with no fallback.
+
+---
+
+# Run: 2026-12-01 — `/extract_frame` submit-time validation (tier1) — live 4-case verification
+
+Thor-side proposal `2026-11-30-tier1-extract-frame-param-validation` (applied + archived on thor,
+`homelab-ai-harness`). Fix commit `814a80e` (branch `extract-frame-submit-validation`); image
+rebuilt + container recreated 2026-12-01 ~02:41Z after the GPU queue drained (gate PASS
+02:40:57Z, `gpu_locked=false`, no running/queued). Source for all cases:
+`media_jobs/9dfe734ec1c4/seg_001.mp4`.
+
+## Results — 4/4 PASS
+
+| # | Case | Expected | Result |
+|---|---|---|---|
+| 1 | `frame: "last"` (the bug case — named frame passed as a string) | 400 + exact hint | ✅ 400 with `frame must be an int frame index - use positions: ["last"] for named frames` |
+| 2 | `frame: 5` | job completes | ✅ job `04f3a0d0f9ba` done, `frame_00005.png` |
+| 3 | `positions: ["last"]` | job completes (clamped 100 ms pre-end) | ✅ job `0fea46dda56a` done |
+| 4 | `n: 3` | job completes, 3 frames | ✅ job `4fb0b90f5c50` done, 3 PNGs |
+
+## Notes
+
+- Running container `/app/server.py` md5 matches the new image; `/health` ok.
+- A second, looser implementation (`stage/extract-frame-400-validation`, `d2bbeb7` — accepts
+  `time` strings and bool `frame`) was **NOT** deployed; `814a80e` matches the spec exactly.
+  The stage branch is local-only and superseded — left in place pending chuck's call to delete.
+- Git closeout (2026-12-01): branch pushed; merged to `main` as `5f0a89f` (`--no-ff`) and
+  pushed; md5 re-verified that `main`'s `server.py` is byte-identical to the running container.
+  Cross-repo note: the handoff doc lived in the thor-side `homelab-ai-harness` repo
+  (`36df0de`); its "origin = same as thor's" premise was wrong (thor's repo is
+  `homelab-ai-harness`, matrix's is `homelab-ai-workstation`) — the "thor should git pull"
+  follow-up was a no-op. The local untracked handoff copy in the matrix working tree was
+  deleted at closeout.
