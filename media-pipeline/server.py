@@ -2944,17 +2944,68 @@ async def api_animatic(payload: dict):
     return {"job_id": jid}
 
 
+def validate_extract_frame_payload(payload: dict):
+    """Submit-time validation for POST /extract_frame (Films B2).
+
+    Pure function (no I/O, no ffmpeg, no GPU) so it can be unit-tested
+    without the server. Returns an error string (for a clean 400) or None
+    when the payload is valid. Rules, first failure wins:
+      1. exactly one of frame/time/positions/n present (key in body, value
+         not null) — zero or two-plus present is an error
+      2. frame: int, or a string that parses as int (bool is NOT an int)
+      3. n: int, or a string that parses as int (bool rejected)
+      4. time: JSON number (int/float; bool and strings rejected)
+      5. positions: list, every element exactly "first"/"middle"/"last"
+    The worker flow (flow_extract_frame) re-validates as a backstop; this
+    only rejects bad submits early with a clean 400 instead of a mid-flight
+    ValueError (e.g. frame="last" -> int() failure)."""
+    def _int_like(v):
+        if isinstance(v, bool):
+            return False
+        if isinstance(v, int):
+            return True
+        if isinstance(v, str):
+            try:
+                int(v)
+            except ValueError:
+                return False
+            return True
+        return False
+
+    present = [k for k in ("frame", "time", "positions", "n")
+               if payload.get(k) is not None]
+    if len(present) != 1:
+        return ("provide exactly one of: frame (int), time (s), "
+                "positions (list), n (int even-spacing)")
+    k = present[0]
+    if k in ("frame", "n"):
+        if _int_like(payload[k]):
+            return None
+        if k == "frame":
+            return ("frame must be an int frame index - use positions: "
+                    "[\"last\"] for named frames")
+        return "n must be an int (evenly-spaced frame count)"
+    if k == "time":
+        v = payload[k]
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return None
+        return "time must be a number (seconds)"
+    # positions
+    v = payload[k]
+    if isinstance(v, list) and all(
+            isinstance(p, str) and p in ("first", "middle", "last")
+            for p in v):
+        return None
+    return 'positions must be a list of "first"/"middle"/"last"'
+
+
 @app.post("/extract_frame")
 async def api_extract_frame(payload: dict):
     if "source" not in payload:
         raise HTTPException(400, "source is required")
-    frame = payload.get("frame")
-    t = payload.get("time")
-    positions = payload.get("positions")
-    n = payload.get("n")
-    if sum(x is not None for x in (frame, t, positions, n)) != 1:
-        raise HTTPException(400, "provide exactly one of: frame (int), time (s), "
-                                 "positions (list), n (int even-spacing)")
+    err = validate_extract_frame_payload(payload)
+    if err:
+        raise HTTPException(400, err)
     with job_slot():
         jid = new_job("extract_frame", payload)
         enqueue_job(jid, "extract_frame", payload, {})
