@@ -3406,9 +3406,13 @@ async def api_projects_assets(slug: str, path: str = Form(...),
         raise HTTPException(400, "path must be project-relative (no '..')")
     # P0 creative store: non-film kinds must stay inside their conventional
     # sections (film is left unvalidated — pre-P0 behavior, exactly).
+    # Exception: the two project-root durable-record files (takes.json —
+    # GPU job ledger; state.json — crash-proofing state) are kind-agnostic:
+    # every kind mirrors them via this endpoint (media-film F5 convention,
+    # extended to comic-book). Re-registration overwrites (full-file mirror).
     meta = projects.load(slug)
     kind = projects._kind_of(meta)
-    if kind != "film":
+    if kind != "film" and rel not in projects.DURABLE_RECORD_PATHS:
         sections = projects.KIND_SECTIONS[kind]
         if not any(rel == s or rel.startswith(s + "/") for s in sections):
             raise HTTPException(

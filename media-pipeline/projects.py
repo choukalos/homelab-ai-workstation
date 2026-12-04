@@ -71,6 +71,13 @@ KIND_SECTIONS = {
     "art": ("reference-boards", "art-direction", "candidates", "approved"),
     "presentation": ("outline", "slides"),
 }
+# Project-root durable-record files that EVERY kind may register via
+# POST /projects/{slug}/assets (kind-agnostic; the per-kind content-prefix
+# rules above apply to everything else). takes.json = GPU job ledger
+# (mirrored in full after each registration — media-film F5 convention,
+# extended to comic-book); state.json = crash-proofing state file.
+# 2026-12-04 (proposal 2026-11-30-tier2-creative-store-takes-all-kinds).
+DURABLE_RECORD_PATHS = frozenset({"takes.json", "state.json"})
 # Per-kind subdir skeleton created by create() (film = the B1 layout).
 KIND_SUBDIRS = {
     "film": ("bible/characters", "bible/environments", "bible/voices",
