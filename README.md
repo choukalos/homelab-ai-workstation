@@ -97,11 +97,12 @@ Named experiments are defined by a YAML profile and a Docker Compose file:
 
 | Profile | Model | VRAM | Notes |
 |---|---|---|---|
-| *(none — 2026-11-29)* | — | — | The Qwen3.8-Flash-Next candidate (Experiments 7/8/10) was **closed 2026-11-29 without promotion** (VRAM wall on the 72 GB card; needs the 128 GB RAM upgrade — revisit then; ~175 GB QNF weights retained). Experiment compose + profile artifacts removed; results in [EXPERIMENTS_RESULTS.md](EXPERIMENTS_RESULTS.md). The bumped 27B NVFP4 daily (0.95/seqs5/256K) stays. |
+| `experiment-qwen4-35b-q8` | Qwen4-35B-A3B Q8_0 GGUF | full 72 GB GPU 0 | **Experiment 12 — READY 2026-12-05, not yet run.** llama.cpp b13019 (qwen4exp), 3 slots × 200K on port 8127. Supersedes the abandoned NVFP4 experiment 11 (checkpoint deleted — judged worse than the daily). Run via `scripts/qwen4_q8_bench.sh`. |
+| *(none else — 2026-12-05)* | — | — | The Qwen3.8-Flash-Next candidate (Experiments 7/8/10) was **closed 2026-11-29 without promotion** (VRAM wall on the 72 GB card; needs the 128 GB RAM upgrade — revisit then; ~175 GB QNF weights retained). The bumped 27B NVFP4 daily (0.95/seqs5/256K) stays. |
 
 > **Note:** The `--profile` flag lets you jump between experiments without rolling back to production. Use `mode rollback` to return to the previous production mode.
 
-> **Removed profiles:** Nemotron-3-Nano (Mamba-2/Transformer not vLLM-compatible) and Qwen3-Next NVFP4 (TensorRT-LLM-only format) were removed during compatibility research. **2026-09-27:** all remaining round-1/Qwen3.8-round experiment profiles + compose files removed (results in EXPERIMENTS_RESULTS.md); experiments 3 & 6 dropped (old models), 4 & 5 superseded by Qwen3.8. **2026-11-29:** the Flash-Next candidate (Experiments 7/8/10) closed without promotion — its compose files + profiles removed (`compose/experiments/` is empty; the `experiment.yaml` template remains); no active experiment candidates.
+> **Removed profiles:** Nemotron-3-Nano (Mamba-2/Transformer not vLLM-compatible) and Qwen3-Next NVFP4 (TensorRT-LLM-only format) were removed during compatibility research. **2026-09-27:** all remaining round-1/Qwen3.8-round experiment profiles + compose files removed (results in EXPERIMENTS_RESULTS.md); experiments 3 & 6 dropped (old models), 4 & 5 superseded by Qwen3.8. **2026-11-29:** the Flash-Next candidate (Experiments 7/8/10) closed without promotion — its compose files + profiles removed; the `experiment.yaml` template remains. **2026-12-05:** the Qwen4 NVFP4 experiment 11 (never run, judged worse than the daily) closed — checkpoint + compose + profile + prep script removed; superseded by `experiment-qwen4-35b-q8` (Experiment 12).
 
 ## Directory Layout
 

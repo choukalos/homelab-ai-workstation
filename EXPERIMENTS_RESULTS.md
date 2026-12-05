@@ -1,5 +1,184 @@
 # Experiment Results
 
+## ⏳ Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp b13019 (2026-12-05)
+
+> Status: **PREPARED 2026-12-05 — NOT YET RUN.** Artifacts in place:
+> `compose/experiments/qwen4-35b-q8.yml` + `models/profiles/experiment-qwen4-35b-q8.yaml`
+> + `scripts/qwen4_q8_bench.sh`. Weights downloaded (59 GiB, unsloth Q8_0 GGUF +
+> MTP sidecar), llama.cpp b13019 CUDA binaries + CUDA-runtime bundle on disk,
+> GPU load verified end-to-end (generation + reasoning stream on the 72 GB card).
+> Awaiting a downtime window — the daily vLLM must be stopped for the full card.
+
+### Why Q8 GGUF, not the NVFP4 vLLM path
+
+Experiment 11 (NVFP4 + vLLM qwen4 image) was **abandoned before its first run**:
+user verdict — the NVFP4 candidate is judged **worse than the daily 27B NVFP4**,
+and the 42.5 GiB checkpoint was deleted from disk (2026-12-05). The remaining
+Qwen4-35B-A3B path is the **Q8_0 GGUF** (unsloth, 2026-12-04) on **llama.cpp**
+(vLLM cannot load GGUF). llama.cpp merged qwen4exp support 2026-12-03 (PR
+#33626); build **b13019** is the first release with it — and with native MTP
+speculative decoding (`--spec-type draft-mtp`).
+
+### Measured facts (fit tests 2026-12-05 — `homelab/tmp/q8_fit_gpu{0,1}.log`)
+
+- **Weights:** 35,578 MiB (shard 1) + 20,752 MiB (shard 2 = the PLE/engram
+  n-gram table, **lazy-read by default** — paged from disk on touch, not VRAM
+  resident). Main model resident ≈ **35 GiB** + embedding/output layers.
+- **KV cache is tiny per token:** only the 10 full-attn layers store K/V —
+  2 KV heads × 256 dim × 2 (K+V) × 2 B (f16) = 2 KiB/token/layer = **20 KiB/token**
+  (+~1 KiB QSA indexer). **200K ctx ≈ 4.2 GiB/slot.**
+- **GDN (recurrent) state is FIXED per slot** — measured 60.6 MiB/slot (40
+  layers × 4 cells), not context-scaled.
+- **llama.cpp has no vLLM-style slot queue:** `-np N` pre-allocates N slots
+  sharing ONE `-c` context. N sessions × 200K each ⇒ `-c 200000×N`. That's the
+  sizing wall.
+
+### Sizing — max concurrent sessions at 200K (whole 72 GB card, daily stopped)
+
+Budget: 72 GB − ~56 GiB resident weights (PLE lazy) − ~2.5 GiB compute − ~1 GiB
+graphs ⇒ **~13–15 GiB for KV** ⇒ **3 × 200K sessions** (12.6 GiB KV + 0.2 GiB
+GDN states). 4 × 200K needs 16.8 GiB KV — over budget; llama.cpp's `-fit`
+auto-demotion (n_gpu_layers) is the failure signal if we overshoot. Bench plan:
+start `np=3`, probe `np=4` only if the startup log shows headroom.
+
+### Config
+
+`compose/experiments/qwen4-35b-q8.yml` (full math + flag rationale in its header):
+b13019 binaries + CUDA-12.8 runtime libs volume-mounted into the
+`ghcr.io/ggml-org/llama.cpp:server-cuda` image (no registry image has qwen4exp
+yet — verified the mount works and the binaries see the GPU inside the
+container). `-c 600000 -np 3 -ngl 99 -fa on --device CUDA0 --jinja`, port
+**8127** (NOT 8000 — the LiteLLM matrix-coder alias keeps pointing at the vLLM
+production model; bench against :8127 directly).
+
+### Runbook
+
+1. **Window:** `scripts/qwen4_q8_bench.sh start` — stops the daily vLLM +
+   media/comfyui, brings the experiment up, waits for `/health` (model load at
+   `-c 600000` can take minutes).
+2. **Verify startup:** `scripts/qwen4_q8_bench.sh status` — container health,
+   GPU memory, recent log. Check the log for `-fit` demotion warnings.
+3. **Smoke:** one chat completion, one tool call, one long-context needle.
+4. **Bench:** `scripts/qwen4_q8_bench.sh bench 32768,65536,131072,200000 3`
+   (QSA probe ladder + 3×200K concurrency; results in `data/benchmarks/daily_candidate/`).
+5. **Quality pass (manual):** coding agent work, tool-calling — same bar as the
+   27B daily.
+6. **Phase 2 (optional):** MTP speculative decoding — `--spec-type draft-mtp
+   --model-draft /models/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf` (sidecar already
+   downloaded). Verify it works on qwen4exp first, then measure the speedup.
+7. **Restore:** `scripts/qwen4_q8_bench.sh stop` — experiment down, daily vLLM
+   back up.
+8. **Record:** fill in results below; decision = keep 27B or promote Qwen4.
+
+### Open items
+
+- [x] Download Q8_0 GGUF (59 GiB) + MTP sidecar + mmproj (2026-12-05)
+- [x] llama.cpp b13019 binaries + CUDA runtime bundle on disk; GPU verified
+- [x] Compose + profile + bench script written; syntax + container-mount verified
+- [x] Delete the NVFP4 checkpoint (43 GiB) — 2026-12-05
+- [ ] Downtime window + launch + startup verify (check `-fit` didn't demote layers)
+- [ ] Bench run (QSA ladder + 3×200K concurrency; probe np=4 if headroom)
+- [ ] Quality pass (coding / tool-calling) vs the 27B daily
+- [ ] Phase 2: MTP draft decode measurement
+- [ ] Decision: keep 27B or promote Qwen4
+
+### Results
+
+(none yet — not run)
+
+## ❌ Experiment 11: Qwen4-35B-A3B NVFP4 (local-inference-lab) — CLOSED 2026-12-05, never run
+
+> **Abandoned before first run.** User verdict: the NVFP4 candidate is judged
+> worse than the daily 27B NVFP4. The 42.5 GiB checkpoint was deleted from
+> disk; compose + profile + prep script removed. Superseded by Experiment 12
+> (Q8_0 GGUF + llama.cpp). Original plan retained below for the record.
+
+> Status (was): **PREPARED 2026-12-04 — NOT YET RUN.** Artifacts were:
+> `compose/experiments/qwen4-35b-nvfp4.yml` + `models/profiles/experiment-qwen4-35b-nvfp4.yaml`
+> + `scripts/qwen4_exp_prep.sh`. Awaiting a good downtime window (the 72 GB card
+> is held by the 27B daily at 0.95 mem-util; the 24 GB card is too small —
+> 23.4 GiB weights + KV won't fit).
+
+### Why
+
+Qwen4-35B-A3B (Alibaba Qwen, HF blog 2026-12-04, Apache-2.0): natively multimodal
+MoE — ~35B main params, **~3.8B active per token**, + 20.5B PLE n-gram embedding
+table (~56B total), 1M-token native context. 40 layers: 30 Gated DeltaNet
+linear-attention + 10 Qwen Sparse Attention (every 4th) — only the 10 full-attn
+layers grow a KV cache; GDN state is fixed-size per sequence. Native MTP/NextN
+layer. HF blog benchmarks: **beats Qwen3.8-27B on most community benchmarks**,
+comparable to the larger Qwen3.8-Flash-Next.
+
+**No official NVFP4** (official: BF16, FP8, OMLX, GGUF). Community NVFP4, both via
+NVIDIA Model Optimizer:
+
+| Repo | Runtime | Recipe | Notes |
+|---|---|---|---|
+| **local-inference-lab/Qwen4-35B-A3B-NVFP4** (10 likes) | **vLLM** | `vllm/vllm-openai:qwen4`, `--quantization modelopt_mixed`, TP=1, MTP 3 | 42.5 GiB total = 23.4 GiB GPU weights + 19.1 GiB FP8 PLE (host-RAM offload). **Chosen — matches our stack.** |
+| RadixArk/Qwen4-35B-A3B-NVFP4 (60 likes) | SGLang | experts-only NVFP4 W4A4 + FP8 PLE; attention/routers/embeddings/MTP kept BF16 | 46.9 GB; validated 2×GB300. Published: GSM8K 98.5% (BF16 99.0%), AIME 88.33% (=BF16), Terminal-Bench 2.1 67.42% → **NVFP4 degrades quality ~0**. SGLang eval out of scope; noted for the report if vLLM under-performs. |
+
+### Sizing — max concurrent sessions at 200K context (whole 72 GB card)
+
+Per 200K-token session: 10 full-attn layers × 2 KV heads × 256 head_dim, NVFP4 KV
+(0.5625 B/elem) + fp8 QSA indexer = 7,040 B/token → 1.31 GiB KV + ~61.5 MiB fixed
+GDN state (30 × 32 v_heads × 128 × 128 fp32) ≈ **1.37 GiB/session**.
+Budget: 71.69 GiB × 0.95 = 68.1 − 23.4 GiB weights − ~10.6 GiB overhead (anchored
+to the 27B run: 68.1 − 42.47 KV − ~15 weights) → **KV pool ≈ 34.1 GiB** →
+**34.1 / 1.37 ≈ 24 concurrent 200K sessions** (`--max-num-seqs 24`). Method check:
+same math on the 27B gives 4.65 → the deployed 5 seqs. The vLLM startup log prints
+the actual "Maximum concurrency for 200,000 tokens per request: N" — verify N ≥ 24
+there and with the N×200K bench before trusting it.
+
+### Config
+
+`compose/experiments/qwen4-35b-nvfp4.yml` (full math + flag rationale in its header):
+qwen4 image, `VLLM_USE_RUST_FRONTEND=1`, modelopt_mixed, **native NVFP4 KV cache**
+(~3.6× smaller than BF16 KV), fp8 indexer KV, MTP 3 drafts (`index_share_for_mtp_iteration`),
+qwen4 tool/reasoning parsers, `--max-model-len 200000 --max-num-seqs 24`,
+0.95 mem-util, 8192 chunked prefill, prefix caching, mm limits 5/2 (keeps the Thor
+image-budget guardrail valid), sampling kept identical to the 27B daily
+(0.7/0.95, reasoning_effort high, preserve_thinking) for a drop-in comparison.
+
+### Runbook
+
+1. **Prep (anytime, no downtime):** `scripts/qwen4_exp_prep.sh` — pulls the qwen4
+   image (11 GB) + downloads the 42.5 GiB checkpoint to
+   `/home/chuck/data/models/qwen4-35b-a3b-nvfp4` (local dir — the HF cache is
+   root-owned and sudo needs a password); idempotent, verifies shards.
+2. **Window:** `scripts/model-manager experiment start --profile experiment-qwen4-35b-nvfp4`
+   (stops qwen38 + media/comfyui + Ollama; saves mode for rollback; serves as
+   `qwen38-27b` on :8000 — no Thor LiteLLM changes).
+3. **Verify startup:** `curl localhost:8000/v1/models`; startup log KV pool +
+   max-concurrency line; smoke: text chat, one image, one tool call.
+4. **Bench:**
+   ```
+   scripts/daily_candidate_bench.sh --label qwen4-nvfp4 \
+     --ctx 32768,65536,131072,200000 --n256k 24 --n256k-ctx 200000
+   scripts/benchmark.sh --profile experiment-qwen4-35b-nvfp4 --category all
+   ```
+   (24 × 200K = 4.8M prefill tokens — if too long, run the concurrency ladder in
+   stages: `--n256k 2`, `8`, `16`, `24`. QSA probe ctx list tops out at 200K =
+   the configured max-model-len.)
+5. **Quality pass (manual):** coding agent work, tool-calling, vision — same bar
+   as the 27B daily (benchmark plan quality table).
+6. **Restore:** `scripts/model-manager mode rollback`.
+7. **Record:** fill in results below; decision = keep 27B or promote Qwen4
+   (promotion = separate follow-up, same shape as the 2026-08-24 27B promotion).
+
+### Open items
+
+- [ ] Run `scripts/qwen4_exp_prep.sh` (image + 42.5 GiB download)
+- [ ] Downtime window + launch + startup verify (KV pool, max concurrency ≥ 24)
+- [ ] Bench run (daily_candidate + benchmark.sh + staged 2/8/16/24 concurrency)
+- [ ] Quality pass (coding / tool-calling / vision) vs the 27B daily
+- [ ] Optional second run with the Qwen4 recipe sampling (temp 1.0 / top_p 0.95 /
+      top_k 20) if quality looks off at the 27B-matched sampling
+- [ ] Decision: keep 27B or promote Qwen4 (follow-up task if promoted)
+
+### Results
+
+(none yet — not run)
+
 ## ❌ Experiment 10: Qwen3.8-Flash-Next via Strata (2026-11-28) — PIVOT from the llama.cpp x8 run
 
 **Status: CLOSED 2026-11-29 (UTC) — NOT PROMOTED. Decision (Chuck): keep the bumped 27B

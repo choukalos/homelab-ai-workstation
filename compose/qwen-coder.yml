@@ -1,47 +1,48 @@
-# vLLM Qwen3.8-27B NVFP4 — Primary model (daily / qwen-coder / llms)
-# Promoted from experiment-qwen38-27b-nvfp4 on 2026-08-24 (verified config, benchmark 20260823_160055)
-# Serves as qwen38-27b on port 8000. Container is qwen38 (renamed from qwen36 on 2026-08-24).
+# vLLM Qwen4-35B-A3B FP8 — Primary model (daily / qwen-coder / llms)
+# Serves as qwen38-27b on port 8000 (name kept for LiteLLM compat; rename to
+# qwen4-35b + LiteLLM config update is a follow-up). Container is qwen38
+# (model-manager hardcodes the container name — do not rename).
 # Usage: docker compose -f compose/qwen-coder.yml up -d
 #
-# 2026-08-25 speed fix (applied + verified, benchmark 20260825_222844: 123.95 tok/s
-# @ 92% GPU util, up from 58-63 tok/s @ 56-59% with --enforce-eager):
-#   - removed --enforce-eager (it disabled torch.compile + CUDA graphs -> decode was
-#     CPU-launch-bound: 58-63 tok/s @ 56-59% GPU util vs 92 tok/s @ 97% util on the
-#     same model without it, benchmark 20260815_011859)
-#   - MTP 3 -> 2 tokens: 3rd speculative token only accepted ~55% of the time (live
-#     metrics) and vLLM warns multi-forward on the same MTP layer lowers acceptance;
-#     2 matches the vLLM Qwen3-Next recipe and the old INT4 daily-driver config
-#     (137 tok/s baseline).
+# 2026-12-05 SWAP (Qwen3.8-27B-NVFP4 -> Qwen4-35B-A3B-FP8):
+#   - User direction: Qwen4-35B-A3B "isn't great in 4 bit quant" (the local
+#     RadixArk-style NVFP4 mixed checkpoint at /data/models/qwen4-35b-a3b-nvfp4
+#     was the 4-bit candidate) -> serve the official 8-bit FP8 checkpoint
+#     (Qwen/Qwen4-35B-A3B-FP8, local /data/models/qwen4-35b-a3b-fp8).
+#   - Image: vllm/vllm-openai:latest (v0.30.0) -> vllm/vllm-openai:qwen4
+#     (day-0 Qwen4 support; pulled 2026-12-03).
+#   - Model: 35B MoE (3B active) + 20B N-gram embedding table + 1M native ctx.
+#     FP8 weights = 39.7 GB on GPU; the 20.5 GB N-gram table is offloaded to
+#     pinned HOST RAM by default (host has ~45 GB free — note: Ollama
+#     gemma4:31b (20 GB) + this table is tight but fits in 62 GB host RAM).
+#   - KV cache: native NVFP4 (model is QAT-trained for it; 3.6x smaller than
+#     BF16; supported on SM12x = this RTX PRO 5000 Blackwell). Only the 10
+#     QSA layers keep KV; the 30 Gated DeltaNet layers keep fixed-size state.
+#     ~8 GiB of KV per 1M-token context (vLLM blog 2026-12-04).
+#   - Parsers: qwen3_coder/qwen3 -> qwen4 (tool-call + reasoning).
+#   - MTP: 2 -> 3 speculative tokens + index_share_for_mtp_iteration (Qwen4's
+#     MTP layer is trained for multi-step; vLLM replays draft steps 2-3 as one
+#     CUDA graph — the old "3rd token only 55% accepted" problem was 27B-specific).
+#   - Dropped --override-generation-config: Qwen4 thinking mode is trained for
+#     the checkpoint defaults (temp 1.0 / top_p 0.95 / top_k 20).
+#   - Added VLLM_USE_RUST_FRONTEND=1 + --disable-flashinfer-autotune (recipe
+#     defaults; autotune off = faster startup, remove for max prefill speed).
+#   - KEPT: max-model-len 262144, max-num-seqs 5, max-num-batched-tokens 8192,
+#     gpu-memory-utilization 0.95, prefix caching, chunked prefill,
+#     limit-mm-per-prompt image 5 / video 2 (AGENTS.md image budget),
+#     preserve_thinking + reasoning_effort high.
+# ROLLBACK: compose/legacy/compose.qwen-coder-qwen38-27b-nvfp4.yml (the
+# 2026-11-21 Phase-4 config: Qwen3.8-27B-NVFP4, v0.30.0 image, fp8 KV,
+# MTP-2, 136.74 tok/s benchmark).
 #
-# 2026-11-21 BUMP (Phase 4 — add_card_plan.md): media pipeline moved to GPU 1
-# (Phase 1), so GPU 0 is dedicated to the daily LLM and the 0.75 partial config
-# (which left ~14 GB for the small GPU-0 media pipeline) is no longer needed.
-# Bumped per the plan + user direction (concurrent seqs > context length):
-#   - --gpu-memory-utilization 0.75 -> 0.95  (reclaim ~14 GB for KV cache)
-#   - --max-num-seqs 3 -> 5                 (the "concurrent threads" bump — the
-#     priority; 6 only if 5 concurrent sessions queue)
-#   - --max-model-len 196608 -> 262144      (192K -> 256K context — "okay" per user;
-#     192K remained the good baseline, 256K accepted)
-# APPLIED + VERIFIED 2026-11-21 (Phase 4 gate passed): KV pool 42.47 GiB =
-# 1,218,373 tokens (4.65x at full 256K), tool call PASS, benchmark 136.74 tok/s
-# mean vs 123.95 baseline (+10.3%, data/benchmarks/results/20261121_165352),
-# idle 16.8 W / 56 C, no preemptions. The 0.97/seqs-6 step was evaluated and
-# HELD: +~4% KV for free headroom dropping ~2 GB -> ~0.6 GB (below the ~1 GB
-# safety target — vLLM needs activation headroom).
-# x8-immune: weights + KV all live in VRAM, so the PCIe x16->x8 drop (both cards)
-# has no effect. This is the guaranteed fallback if the Flash-Next (QNF)
-# experiment under-performs at x8 (Phase 5).
-#
-# ROLLBACK (partial 14 GB media config): compose/legacy/compose.qwen-coder-075-14gb-media.yml
-# (mem-util 0.75 + seqs 3 + 192K ctx — leaves ~14 GB on GPU 0 for the small
-# media pipeline; how the stack ran before the 2-GPU config.)
-#
-# If CUDA graph capture OOMs/crashes on restart, fall back to
-# --compilation-config '{"cudagraph_mode":"PIECEWISE"}' instead of full eager.
+# History (Qwen3.8-27B era): see legacy compose header. 2026-11-21 Phase 4
+# bumped mem-util 0.75->0.95, seqs 3->5, ctx 196608->262144 (user direction:
+# concurrent seqs > context length); 0.97/seqs-6 evaluated and HELD for
+# activation headroom.
 
 services:
   qwen38:
-    image: vllm/vllm-openai:latest
+    image: vllm/vllm-openai:qwen4
     container_name: qwen38
     restart: unless-stopped
     ipc: host
@@ -53,11 +54,12 @@ services:
       - HF_TOKEN=${HF_TOKEN}
       - HF_XET_HIGH_PERFORMANCE=1
       - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+      - VLLM_USE_RUST_FRONTEND=1
     volumes:
       - /home/chuck/data/models:/data/models
       - /home/chuck/homelab/scripts/templates:/templates:ro
     command: >
-      --model unsloth/Qwen3.8-27B-NVFP4
+      --model /data/models/qwen4-35b-a3b-fp8
       --served-model-name qwen38-27b
       --host 0.0.0.0
       --port 8000
@@ -65,17 +67,18 @@ services:
       --max-num-seqs 5
       --max-num-batched-tokens 8192
       --gpu-memory-utilization 0.95
-      --kv-cache-dtype fp8
+      --kv-cache-dtype nvfp4
+      --attention-config.indexer_kv_dtype fp8
       --enable-prefix-caching
       --enable-chunked-prefill
       --enable-auto-tool-choice
-      --tool-call-parser qwen3_coder
+      --tool-call-parser qwen4
       --trust-remote-code
       --limit-mm-per-prompt '{"image": 5, "video": 2}'
-      --reasoning-parser qwen3
-      --speculative-config '{"method":"mtp","num_speculative_tokens":2}'
+      --reasoning-parser qwen4
+      --speculative-config '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
       --default-chat-template-kwargs '{"preserve_thinking": true, "reasoning_effort": "high"}'
-      --override-generation-config '{"temperature": 0.7, "top_p": 0.95}'
+      --disable-flashinfer-autotune
     deploy:
       resources:
         reservations:

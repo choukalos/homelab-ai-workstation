@@ -57,7 +57,7 @@
 
 | Container | Image | Port(s) | Role | Status |
 |---|---|---|---|---|
-| `qwen38` | vllm/vllm-openai:latest | 8000 | Primary inference (Qwen3.8-27B NVFP4) | Running |
+| `qwen38` | vllm/vllm-openai:qwen4 | 8000 | Primary inference (Qwen4-35B-A3B FP8) | Running |
 | `ollama` | ollama/ollama:latest | 11434 | Light inference + embeddings | Running |
 | `node-exporter` | prom/node-exporter:latest | 9100 | Metrics (CPU, disk, etc.) | Running |
 | `dcgm-exporter` | nvidia/dcgm-exporter:latest | 9400 | GPU metrics | Running |
@@ -66,30 +66,50 @@
 | `comfyui_backend` | mmartial/comfyui-nvidia-docker:latest | 8188 | Image generation | **Stopped** |
 | `ollama-model-puller` | curlimages/curl:latest | — | One-off model pull | **Stopped** |
 
-### vLLM-Qwen3.8 (active)
+### vLLM-Qwen4 (active)
 
-- **Model:** `unsloth/Qwen3.8-27B-NVFP4`
-- **Served as:** `qwen38-27b`
-- **Image:** `vllm/vllm-openai:latest` (v0.24.0)
+- **Model:** `Qwen/Qwen4-35B-A3B-FP8` (official FP8 checkpoint; local `/data/models/qwen4-35b-a3b-fp8`)
+- **Served as:** `qwen38-27b` (name kept for LiteLLM compat; rename is a follow-up)
+- **Image:** `vllm/vllm-openai:qwen4` (day-0 Qwen4 support)
 - **Compose file:** `compose/qwen-coder.yml`
-- **GPU memory util:** 0.75
-- **Max model len:** 196,608 tokens
-- **Max num seqs:** 3
+- **GPU memory util:** 0.95
+- **Max model len:** 262,144 tokens
+- **Max num seqs:** 5
 - **Max batched tokens:** 8192
-- **KV cache dtype:** fp8
+- **KV cache dtype:** nvfp4 (QAT-trained; 3.6× smaller than BF16) + fp8 QSA indexer
+- **Weights/PLE:** 39.7 GB FP8 weights on GPU; 20.5 GB N-gram table offloaded to pinned host RAM
 - **Prefix caching:** enabled
 - **Chunked prefill:** enabled
-- **Tool call parser:** qwen3_coder
-- **Reasoning parser:** qwen3 (`preserve_thinking`, `reasoning_effort=high`)
-- **MTP:** 2 speculative tokens (tuned from 3 on 2026-08-25 — 3rd token acceptance ~55%)
+- **Tool call parser:** qwen4
+- **Reasoning parser:** qwen4 (`preserve_thinking`, `reasoning_effort=high`)
+- **MTP:** 3 speculative tokens + `index_share_for_mtp_iteration`
 - **Auto tool choice:** enabled
 - **Vision:** enabled (image + video)
 - **Multimodal limit:** `--limit-mm-per-prompt {"image": 5, "video": 2}` — vLLM
   400-rejects any prompt with >5 images (error kills the calling session).
-  Client-side constraint: `~/.pi/agent/AGENTS.md` on Matrix (≤5 images per turn,
-  ≤5 total in live context, deterministic checks over eyeballing). Server-side
-  counterpart for all LiteLLM clients: `docs/thor_litellm_image_budget_handoff.md`
-  (system_prompt on the matrix-coder alias, pending Thor deploy).
+  Guard layers:
+  1. **Hard client guardrail (2026-11-30):** pi extension
+     `~/.pi/agent/extensions/image-budget.ts` enforces the per-model budget
+     declared in `~/.pi/agent/models.json` as `inputLimits.images.maxPerRequest`
+     (set to 5 on `matrix-coder` + `matrix-coder-fast`; unset = unlimited).
+     Layer A: `tool_call` gate blocks `read` of an image file when it would
+     push the live context over budget (counts images already in context +
+     image reads approved this turn). Layer B: `context` safety net prunes the
+     oldest image blocks before every LLM call so the outgoing request can
+     never exceed the limit — makes the 400 unreachable even for images
+     entering via other paths. Budget is on total live-context images (images
+     persist and are re-sent every request), not a single turn.
+  2. **Hard proxy guardrail (handoff 2026-12-10, pending Thor deploy):**
+     `image_budget_guard.py` `pre_call` `CustomGuardrail` in Thor's LiteLLM
+     proxy counts image parts per request and fail-fasts with an actionable
+     400 for >5 images on `matrix-coder`/`matrix-coder-fast` — the only layer
+     that covers non-pi clients. Fail-fast, not truncate (truncation would
+     let the model hallucinate over unseen frames). Handoff: `docs/thor_litellm_image_budget_handoff.md` §4.
+  3. **Soft rule:** `~/.pi/agent/AGENTS.md` on Matrix (≤5 images per turn,
+     ≤5 total in live context, deterministic checks over eyeballing).
+  4. **Soft prompt layer for all LiteLLM clients:** `system_prompt` on the
+     matrix-coder alias — same handoff as the guardrail (staged deploy A→B):
+     `docs/thor_litellm_image_budget_handoff.md` §3 (pending Thor deploy).
 - **HF model cache:** `/home/chuck/data/models`
 - **shm_size:** 16 GB
 
@@ -112,7 +132,7 @@
 
 | File | Service(s) | Role |
 |---|---|---|
-| `compose/qwen-coder.yml` | `qwen38` | vLLM Qwen3.8-27B NVFP4 (primary) |
+| `compose/qwen-coder.yml` | `qwen38` | vLLM Qwen4-35B-A3B FP8 (primary) |
 | `compose/qwen-long.yml` | `qwen38` | vLLM Qwen3.6-27B INT4 (long-context mode, 240K ctx) |
 | `compose/gemma4-moe.yml` | `ollama` | Ollama (Gemma4 MoE + embeddings) |
 | `compose/metrics.yml` | `node-exporter`, `dcgm-exporter` | Monitoring |
@@ -213,7 +233,7 @@ for Thor to scrape. No monitoring stack installed locally.
 
 | Container | Image | Port(s) | Role | Status |
 |---|---|---|---|---|
-| `qwen38` | vllm/vllm-openai:latest | 8000 | Primary inference (Qwen3.8-27B NVFP4) | Running |
+| `qwen38` | vllm/vllm-openai:qwen4 | 8000 | Primary inference (Qwen4-35B-A3B FP8) | Running |
 | `ollama` | ollama/ollama:latest | 11434 | Light inference + embeddings | Running |
 | `comfyui_backend` | mmartial/comfyui-nvidia-docker:latest | 8188 | Image/video generation (Qwen-Image, LTXV, **Wan 2.2 I2V A14B**, SeedVR2, MMAudio, ACE-Step, XTTS) | Running |
 | `media_pipeline` | media-pipeline:latest | 8189 | Media orchestrator API (storyboard→shots→assemble) | Running |
@@ -226,14 +246,14 @@ for Thor to scrape. No monitoring stack installed locally.
 
 ## vLLM (active)
 
-- **Model:** `unsloth/Qwen3.8-27B-NVFP4`, served as `qwen38-27b`
-- **Image:** `vllm/vllm-openai:latest`
+- **Model:** `Qwen/Qwen4-35B-A3B-FP8`, served as `qwen38-27b`
+- **Image:** `vllm/vllm-openai:qwen4`
 - **Compose:** `compose/qwen-coder.yml`
-- **Context:** 196,608 tokens · **GPU mem util:** 0.75 · **Max seqs:** 3
-- **KV cache:** fp8 · **Prefix caching:** on · **Chunked prefill:** on
-- **MTP:** 2 speculative tokens (tuned from 3 on 2026-08-25)
-- **Tool parser:** `qwen3_coder` · **Reasoning parser:** `qwen3` (`preserve_thinking`)
-- **Vision:** enabled (image + video) · **Throughput:** ~124 tok/s (benchmark `20260825_222844`)
+- **Context:** 262,144 tokens · **GPU mem util:** 0.95 · **Max seqs:** 5
+- **KV cache:** nvfp4 + fp8 QSA indexer · **Prefix caching:** on · **Chunked prefill:** on
+- **MTP:** 3 speculative tokens + `index_share_for_mtp_iteration`
+- **Tool parser:** `qwen4` · **Reasoning parser:** `qwen4` (`preserve_thinking`)
+- **Vision:** enabled (image + video) · **Throughput:** TBD (Qwen4 FP8 — benchmark pending)
 
 ## Ollama (active)
 

@@ -128,4 +128,5 @@ run-with-key.sh sk-... -p "Run a long task with commits to ..."
   non-interactive; the key is not in global env).
 - Optional hardening: a LiteLLM-side guard (custom callback) that counts image
   parts per request for the matrix-coder alias — see
-  `docs/thor_litellm_image_budget_handoff.md` §5.
+  `docs/thor_litellm_image_budget_handoff.md` §4 (written up 2026-12-10,
+  pending Thor deploy).

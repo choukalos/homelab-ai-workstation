@@ -9,6 +9,19 @@ completed plan/todo/handoff files retired — see Done below).
 
 ## Active
 
+### Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp (2026-12-05)
+
+Prepped + GPU-verified, **not yet run** — needs a downtime window (daily vLLM stopped,
+full 72 GB card). Plan + runbook: `EXPERIMENTS_RESULTS.md` (Experiment 12); launch with
+`scripts/qwen4_q8_bench.sh start`, bench with `... bench`, restore with `... stop`.
+Supersedes the abandoned NVFP4 experiment 11 (checkpoint deleted — judged worse than
+the daily 27B).
+
+- [ ] Downtime window: launch + startup verify (watch for `-fit` n_gpu_layers demotion)
+- [ ] Bench: QSA ladder + 3×200K concurrency (`qwen4_q8_bench.sh bench`); probe np=4 if headroom
+- [ ] Quality pass (coding / tool-calling) vs the 27B daily; decision: keep or promote
+- [ ] Phase 2 (optional): MTP draft decode (`--spec-type draft-mtp`, sidecar already on disk)
+
 ### Backup chain: Lego → Athena + Lego data cleanup (2026-09-27)
 
 Execution plan (human-readable, Phase 1/2 = user, Phase 3 = agent): **`nas_backup_plan.md`**.
