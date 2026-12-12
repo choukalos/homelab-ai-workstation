@@ -560,7 +560,14 @@ def run_worker(worker: str, args: list[str], timeout: float = 3600) -> str:
 # a flow, ensure free VRAM: (1) if the Ollama copywriter is resident on GPU 1,
 # stop it (instant — plan §4.1.4, Phase 6); (2) else restart comfyui_backend
 # (~40 s, only when its queue is idle).
-VRAM_HEADROOM_GIB = {"music": 8.0, "tts": 2.0, "transcribe": 4.0, "lipsync": 10.0}
+# Music threshold raised 8.0 -> 12.0 (incident 2026-12-11): with ComfyUI's
+# image model resident (14.89 GiB) the card had 8.5 GiB free — above the old
+# 8.0 gate, so the guard passed, then ACE-Step OOM'd loading the 5Hz LM
+# (DiT ~7 GiB + LM 1.66 GiB + working set ≈ 9-10 GiB actual need; the old
+# "~6.5 GiB" comment undercounted it). 93 consecutive music job failures
+# (tmh-country-roads-v2 retry loop) followed. 12.0 leaves real headroom for
+# the DiT+LM pair on the 24 GB card.
+VRAM_HEADROOM_GIB = {"music": 12.0, "tts": 2.0, "transcribe": 4.0, "lipsync": 10.0}
 OLLAMA_CONTAINER = "ollama"
 OLLAMA_COPYWRITER_MODEL = os.environ.get("OLLAMA_COPYWRITER_MODEL", "gemma4:31b")
 
