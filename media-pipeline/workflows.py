@@ -140,20 +140,41 @@ WAN_T5_DEVICE = os.environ.get("WAN_T5_DEVICE", "cpu")  # "cpu" | "cuda"
 WAN_CLIP = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
 WAN_VAE = "wan_2.1_vae.safetensors"
 WAN_RESOLUTIONS = {(832, 480), (1280, 720)}  # 720p admitted 2026-11-21 (Phase 6 gate: peak 19.6 GB on the 24 GB GPU 1 card)
-SHOT_MODELS = ("ltxv2b", "wan14b")
+SHOT_MODELS = ("ltxv2b", "wan14b", "wan14b_fast")
 SHOT_MODEL_ENV = "MEDIA_SHOT_MODEL"
 SHOT_MODEL_DEFAULT = "ltxv2b"
 # Model-native defaults applied when the caller omits dims/frames/fps.
 # ltxv2b matches the historical /shots Form defaults exactly.
+# wan14b_fast: same experts/resolutions as wan14b, distilled 4-step sampling.
 SHOT_MODEL_DEFAULTS = {
     "ltxv2b": {"width": 768, "height": 512, "frames": 97, "fps": 25.0},
     "wan14b": {"width": 832, "height": 480, "frames": 81, "fps": 16.0},
+    "wan14b_fast": {"width": 832, "height": 480, "frames": 81, "fps": 16.0},
 }
 
 
+# ------------------------------------------------- Wan 2.2 fast (distilled) path
+# lightx2v 4-step self-forcing distillation LoRAs (Comfy-Org repackaged;
+# /basedir/models/loras, downloaded 2026-12-13). Measured 2026-12-13 on
+# matrix GPU 1 (RTX PRO 4000 24 GB), 832x480x81f, same keyframe/seed:
+#   wan14b (20+20 steps, cfg 5.0):  1034.8 s
+#   wan14b_fast (4 steps, cfg 1.0): 170.4 s cold / 123.1 s warm  (~7x)
+# Final-frame sharpness (Laplacian variance): 8.9 fast vs 3.7 base — the
+# distillation keeps (or increases) motion amplitude; shift 5.0 vs 8.0 made
+# no visible difference (8.0 chosen as the few-step recipe default).
+WAN_FAST_LORA_HIGH = os.environ.get(
+    "WAN_FAST_LORA_HIGH", "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors")
+WAN_FAST_LORA_LOW = os.environ.get(
+    "WAN_FAST_LORA_LOW", "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors")
+WAN_FAST_STEPS = int(os.environ.get("WAN_FAST_STEPS", "4"))
+WAN_FAST_SHIFT = float(os.environ.get("WAN_FAST_SHIFT", "8.0"))
+
+
 def resolve_shot_model(payload: dict) -> str:
-    """'ltxv2b' (fast, ~8 s) or 'wan14b' (Wan 2.2 14B quality; 480p ~10 min,
-    720p ~55 min — CPU offload). Per-request payload['model'] > MEDIA_SHOT_MODEL
+    """'ltxv2b' (fast, ~8 s), 'wan14b' (Wan 2.2 14B quality; 480p ~10 min,
+    720p ~55 min — CPU offload), or 'wan14b_fast' (same experts + lightx2v
+    4-step distilled LoRA; 480p ~2 min, equal-or-better sharpness — measured
+    2026-12-13). Per-request payload['model'] > MEDIA_SHOT_MODEL
     env > built-in 'ltxv2b'.
     Unknown values raise ValueError (the /shots API validates up front so a
     bad name is a clean 400, not a job error)."""
@@ -218,6 +239,162 @@ def wan22_i2v(keyframe: str, prompt: str, width=832, height=480, frames=81,
                                                             "filename_prefix": prefix, "format": "video/h264-mp4",
                                                             "pix_fmt": "yuv420p", "crf": 19, "save_metadata": False,
                                                             "save_output": True, "pingpong": False, "loop_count": 0}},
+    }
+
+
+def wan22_i2v_fast(keyframe: str, prompt: str, width=832, height=480, frames=81,
+                   fps=16.0, seed=42, negative=NEG_VIDEO, prefix="shot"):
+    """Wan 2.2 I2V-A14B fast path: lightx2v 4-step distilled LoRA per expert.
+
+    Same GGUF dual experts, umt5-xxl (CPU) and VAE as wan22_i2v, but the
+    distilled sampling recipe: WAN_FAST_STEPS total (default 4, split at the
+    midpoint between experts), cfg 1.0, euler/simple, sigma shift
+    WAN_FAST_SHIFT (default 8.0 — the few-step recipe; the base 20-step graph
+    uses 5.0). ~7x faster than wan22_i2v at equal-or-better sharpness
+    (measured 2026-12-13, see WAN_FAST_* comment block). frames/dims follow
+    the wan14b gates (4k+1, 480p/720p).
+    """
+    assert (frames - 1) % 4 == 0, "frames must be 4k+1"
+    assert (width, height) in WAN_RESOLUTIONS, \
+        f"wan14b supports {sorted(WAN_RESOLUTIONS)} only"
+    assert WAN_FAST_STEPS >= 2 and WAN_FAST_STEPS % 2 == 0, \
+        "WAN_FAST_STEPS must be an even number >= 2"
+    loader = "UnetLoaderGGUF" if WAN_UNET_LOADER == "gguf" else "UNETLoader"
+    hi_inputs = {"unet_name": WAN_HIGHNOISE}
+    lo_inputs = {"unet_name": WAN_LOWNOISE}
+    if loader == "UNETLoader":
+        hi_inputs["weight_dtype"] = "default"
+        lo_inputs["weight_dtype"] = "default"
+    mid = WAN_FAST_STEPS // 2
+    return {
+        "1": {"class_type": loader, "inputs": hi_inputs},
+        "2": {"class_type": loader, "inputs": lo_inputs},
+        "3": {"class_type": "CLIPLoader", "inputs": {"clip_name": WAN_CLIP, "type": "wan", "device": WAN_T5_DEVICE}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["3", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["3", 0]}},
+        "6": {"class_type": "VAELoader", "inputs": {"vae_name": WAN_VAE}},
+        "7": {"class_type": "LoadImage", "inputs": {"image": keyframe}},
+        "8": {"class_type": "WanImageToVideo", "inputs": {"positive": ["4", 0], "negative": ["5", 0],
+                                                          "vae": ["6", 0], "width": width, "height": height,
+                                                          "length": frames, "batch_size": 1,
+                                                          "start_image": ["7", 0]}},
+        # Distillation LoRA, model-only, one per expert (verified node inputs).
+        "15": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0],
+               "lora_name": WAN_FAST_LORA_HIGH, "strength_model": 1.0}},
+        "16": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["2", 0],
+               "lora_name": WAN_FAST_LORA_LOW, "strength_model": 1.0}},
+        "9": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["15", 0], "shift": WAN_FAST_SHIFT}},
+        "10": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["16", 0], "shift": WAN_FAST_SHIFT}},
+        "11": {"class_type": "KSamplerAdvanced",
+               "inputs": {"model": ["9", 0], "add_noise": "enable", "noise_seed": seed,
+                          "steps": WAN_FAST_STEPS, "cfg": 1.0, "sampler_name": "euler",
+                          "scheduler": "simple", "positive": ["8", 0], "negative": ["8", 1],
+                          "latent_image": ["8", 2], "start_at_step": 0, "end_at_step": mid,
+                          "return_with_leftover_noise": "enable"}},
+        "12": {"class_type": "KSamplerAdvanced",
+               "inputs": {"model": ["10", 0], "add_noise": "disable", "noise_seed": seed,
+                          "steps": WAN_FAST_STEPS, "cfg": 1.0, "sampler_name": "euler",
+                          "scheduler": "simple", "positive": ["8", 0], "negative": ["8", 1],
+                          "latent_image": ["11", 0], "start_at_step": mid, "end_at_step": 10000,
+                          "return_with_leftover_noise": "disable"}},
+        "13": {"class_type": "VAEDecode", "inputs": {"samples": ["12", 0], "vae": ["6", 0]}},
+        "14": {"class_type": "VHS_VideoCombine", "inputs": {"images": ["13", 0], "frame_rate": fps,
+                                                            "filename_prefix": prefix, "format": "video/h264-mp4",
+                                                            "pix_fmt": "yuv420p", "crf": 19, "save_metadata": False,
+                                                            "save_output": True, "pingpong": False, "loop_count": 0}},
+    }
+
+
+def wan22_flf2v_fast(start_keyframe: str, end_keyframe: str, prompt: str,
+                     width=832, height=480, frames=81, fps=16.0, seed=42,
+                     negative=NEG_VIDEO, prefix="shot"):
+    """First-last-frame fast path — wan22_i2v_fast sampling (4 steps, cfg 1.0,
+    WAN_FAST_SHIFT) with WanFirstLastFrameToVideo conditioning. The lightx2v
+    LoRAs are the same expert weights the FLF2V graph uses, so the distilled
+    recipe applies unchanged; base wan22_flf2v stays for max-fidelity takes.
+    """
+    assert (frames - 1) % 4 == 0, "frames must be 4k+1"
+    assert (width, height) in WAN_RESOLUTIONS, \
+        f"wan14b supports {sorted(WAN_RESOLUTIONS)} only"
+    assert WAN_FAST_STEPS >= 2 and WAN_FAST_STEPS % 2 == 0, \
+        "WAN_FAST_STEPS must be an even number >= 2"
+    loader = "UnetLoaderGGUF" if WAN_UNET_LOADER == "gguf" else "UNETLoader"
+    hi_inputs = {"unet_name": WAN_HIGHNOISE}
+    lo_inputs = {"unet_name": WAN_LOWNOISE}
+    if loader == "UNETLoader":
+        hi_inputs["weight_dtype"] = "default"
+        lo_inputs["weight_dtype"] = "default"
+    mid = WAN_FAST_STEPS // 2
+    return {
+        "1": {"class_type": loader, "inputs": hi_inputs},
+        "2": {"class_type": loader, "inputs": lo_inputs},
+        "3": {"class_type": "CLIPLoader", "inputs": {"clip_name": WAN_CLIP, "type": "wan", "device": WAN_T5_DEVICE}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["3", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": ["3", 0]}},
+        "6": {"class_type": "VAELoader", "inputs": {"vae_name": WAN_VAE}},
+        "7": {"class_type": "LoadImage", "inputs": {"image": start_keyframe}},
+        "8": {"class_type": "LoadImage", "inputs": {"image": end_keyframe}},
+        "9": {"class_type": "WanFirstLastFrameToVideo",
+             "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["6", 0],
+                        "width": width, "height": height, "length": frames, "batch_size": 1,
+                        "start_image": ["7", 0], "end_image": ["8", 0]}},
+        "15": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0],
+               "lora_name": WAN_FAST_LORA_HIGH, "strength_model": 1.0}},
+        "16": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["2", 0],
+               "lora_name": WAN_FAST_LORA_LOW, "strength_model": 1.0}},
+        "10": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["15", 0], "shift": WAN_FAST_SHIFT}},
+        "11": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["16", 0], "shift": WAN_FAST_SHIFT}},
+        "12": {"class_type": "KSamplerAdvanced",
+               "inputs": {"model": ["10", 0], "add_noise": "enable", "noise_seed": seed,
+                          "steps": WAN_FAST_STEPS, "cfg": 1.0, "sampler_name": "euler",
+                          "scheduler": "simple", "positive": ["9", 0], "negative": ["9", 1],
+                          "latent_image": ["9", 2], "start_at_step": 0, "end_at_step": mid,
+                          "return_with_leftover_noise": "enable"}},
+        "13": {"class_type": "KSamplerAdvanced",
+               "inputs": {"model": ["11", 0], "add_noise": "disable", "noise_seed": seed,
+                          "steps": WAN_FAST_STEPS, "cfg": 1.0, "sampler_name": "euler",
+                          "scheduler": "simple", "positive": ["9", 0], "negative": ["9", 1],
+                          "latent_image": ["12", 0], "start_at_step": mid, "end_at_step": 10000,
+                          "return_with_leftover_noise": "disable"}},
+        "14": {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["6", 0]}},
+        "17": {"class_type": "VHS_VideoCombine", "inputs": {"images": ["14", 0], "frame_rate": fps,
+                                                            "filename_prefix": prefix, "format": "video/h264-mp4",
+                                                            "pix_fmt": "yuv420p", "crf": 19, "save_metadata": False,
+                                                            "save_output": True, "pingpong": False, "loop_count": 0}},
+    }
+
+
+def rtx_polish(video_rel: str, fps_in=16.0, multiplier=2, scale=2,
+               quality="ULTRA", fg_mode="MEDIUM", prefix="polish"):
+    """RTX finishing pass: frame-rate multiplication + Video Super Resolution.
+
+    NVIDIA VFX nodes (Comfy-Org/ComfyUI_Nvidia_VFX_Nodes + nvidia-vfx, installed
+    2026-12-13): RTXVideoFrameGeneration interpolates fps_in*multiplier fps
+    (SDK frame-gen, 40-series+; the local RIFE equivalent), then
+    RTXVideoSuperResolution AI-upscales by `scale` (ULTRA = best quality).
+    Measured 2026-12-13: 81 frames 832x480@16 -> 161 frames 1664x960@32 in
+    14.0 s. nvvfx warns it prefers torch cu130 (we run cu128) — works, but
+    re-test after any torch upgrade. Requires the VFX custom node (loaded from
+    /basedir/custom_nodes, the BASE_DIRECTORY load path).
+    """
+    assert 2 <= int(multiplier) <= 16 and 1.0 <= float(scale) <= 4.0
+    fps_out = float(fps_in) * int(multiplier)
+    return {
+        "1": {"class_type": "VHS_LoadVideoPath", "inputs": {"video": f"{MNT}{video_rel}",
+                "force_rate": fps_in, "format": "None", "skip_first_frames": 0,
+                "custom_width": 0, "custom_height": 0, "frame_load_cap": 0, "select_every_nth": 1}},
+        "2": {"class_type": "RTXVideoFrameGeneration", "inputs": {
+                "images": ["1", 0], "generation_type": "frame rate multiplier",
+                "generation_type.multiplier": int(multiplier), "mode": fg_mode,
+                "automatic_shot_change_detection": True, "shot_change": "disabled",
+                "image_encoding": "8-bit RGB"}},
+        "3": {"class_type": "RTXVideoSuperResolution", "inputs": {
+                "images": ["2", 0], "resize_type": "scale by multiplier",
+                "resize_type.scale": float(scale), "quality": quality,
+                "strength": 1.0, "image_encoding": "8-bit RGB"}},
+        "4": {"class_type": "VHS_VideoCombine", "inputs": {"images": ["3", 0], "frame_rate": fps_out,
+                "filename_prefix": prefix, "format": "video/h264-mp4", "pix_fmt": "yuv420p",
+                "crf": 19, "save_metadata": False, "save_output": True, "pingpong": False, "loop_count": 0}},
     }
 
 

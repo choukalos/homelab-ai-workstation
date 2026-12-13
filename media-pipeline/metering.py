@@ -75,6 +75,7 @@ MODEL_BY_FLOW = {
     "caption": "ffmpeg",
     "transcribe": "basic-pitch+whisper-large-v3",
     "lipsync": "musetalk-v1.5",
+    "polish": "nvidia-vfx-rtx",
 }
 KIND_RATE = {
     "mpix_steps": PRICE_MPPIX_STEP,
@@ -190,6 +191,10 @@ def _model_for(flow: str, payload: dict) -> str | None:
             # Phase 6: follows the active Wan quant (WAN_METERING_LABEL env,
             # set alongside WAN_HIGHNOISE_MODEL when testing Q6_K/Q8_0/FP8).
             return os.environ.get("WAN_METERING_LABEL", "wan2.2-14b-i2v-gguf-q5")
+        if m == "wan14b_fast":
+            # Distilled 4-step path (lightx2v LoRA) — same experts/quant as
+            # wan14b; distinct label so fast-vs-base spend stays separable.
+            return os.environ.get("WAN_FAST_METERING_LABEL", "wan2.2-14b-i2v-fast-4step")
         return "ltxv-2b-0.9.6-distilled"
     return MODEL_BY_FLOW.get(flow)
 

@@ -11,6 +11,8 @@ Flows (each returns a job_id; poll GET /jobs/{id}):
   POST /music        prompt+lyrics -> song (ACE-Step 1.5)
   POST /sfx          video -> synced SFX bed (MMAudio)
   POST /upscale      video -> 1080p (A2=Ultrasharp fast | B=SeedVR2 quality)
+  POST /polish       video -> RTX finish (frame-rate mult + Video SuperRes;
+                      NVIDIA VFX nodes — seconds, adds interpolated smoothness)
   POST /montage_image  N still images -> grid PNG (T1: comic panel QC / review)
   POST /upscale_image  single image -> upscaled (T2: SeedVR2/4xUltrasharp stills)
   POST /separate_stems  audio -> vocal/instrumental stems (T3: demucs)
@@ -806,20 +808,23 @@ def flow_shots(payload: dict, jid: str, keyframe_name: str):
     model = wf.resolve_shot_model(payload)
     d = wf.SHOT_MODEL_DEFAULTS[model]
     with GPU_LOCK:
-        if model == "wan14b":
+        if model in ("wan14b", "wan14b_fast"):
+            fast = wf.wan22_i2v_fast if model == "wan14b_fast" else wf.wan22_i2v
+            fast_flf = wf.wan22_flf2v_fast if model == "wan14b_fast" else wf.wan22_flf2v
             if payload.get("end_keyframe_name"):
                 # Films B2: first-last-frame (FLF2V) — official Comfy-Org
-                # video_wan2_2_14B_flf2v base-mode graph.
-                res = cc.comfy_run(wf.wan22_flf2v(keyframe_name, payload["end_keyframe_name"],
-                                                  payload["prompt"],
-                                                  int(payload.get("width") or d["width"]),
-                                                  int(payload.get("height") or d["height"]),
-                                                  int(payload.get("frames") or d["frames"]),
-                                                  float(payload.get("fps") or d["fps"]),
-                                                  int(payload.get("seed", 42)),
-                                                  prefix=prefix), timeout=7200)
+                # video_wan2_2_14B_flf2v base-mode graph (or the distilled
+                # 4-step variant for wan14b_fast).
+                res = cc.comfy_run(fast_flf(keyframe_name, payload["end_keyframe_name"],
+                                            payload["prompt"],
+                                            int(payload.get("width") or d["width"]),
+                                            int(payload.get("height") or d["height"]),
+                                            int(payload.get("frames") or d["frames"]),
+                                            float(payload.get("fps") or d["fps"]),
+                                            int(payload.get("seed", 42)),
+                                            prefix=prefix), timeout=7200)
             else:
-                res = cc.comfy_run(wf.wan22_i2v(keyframe_name, payload["prompt"],
+                res = cc.comfy_run(fast(keyframe_name, payload["prompt"],
                                                 int(payload.get("width") or d["width"]),
                                                 int(payload.get("height") or d["height"]),
                                                 int(payload.get("frames") or d["frames"]),
@@ -1146,6 +1151,30 @@ def flow_upscale(payload: dict, jid: str, video_rel: str):
     if not paths:
         raise RuntimeError("no video output found")
     return {"video": paths[0]}
+
+
+def flow_polish(payload: dict, jid: str, video_rel: str):
+    """RTX finishing pass (NVIDIA VFX nodes): frame-rate multiplication +
+    Video Super Resolution. Fast companion to /upscale (SeedVR2/Ultrasharp):
+    SDK-based, seconds not minutes, and adds interpolated smoothness that the
+    diffusion upscalers don't. Measured 2026-12-13: 81f 832x480@16 ->
+    161f 1664x960@32 in 14 s."""
+    prefix = f"mp_{jid}"
+    fps_in = float(payload.get("fps_in") or payload.get("fps") or 16.0)
+    workflow = wf.rtx_polish(
+        video_rel, fps_in=fps_in,
+        multiplier=int(payload.get("multiplier", 2)),
+        scale=float(payload.get("scale", 2)),
+        quality=str(payload.get("quality", "ULTRA")),
+        fg_mode=str(payload.get("fg_mode", "MEDIUM")),
+        prefix=prefix)
+    with GPU_LOCK:
+        res = cc.comfy_run(workflow, timeout=3600)
+    paths = copy_comfy_outputs(jid, res["outputs"], prefix)
+    if not paths:
+        raise RuntimeError("no video output found")
+    return {"video": paths[0], "fps_out": fps_in * int(payload.get("multiplier", 2)),
+            "scale": float(payload.get("scale", 2))}
 
 
 def to_container(p):
@@ -2281,6 +2310,7 @@ FLOW_MAP = {
     "music": flow_music,
     "sfx": flow_sfx,
     "upscale": flow_upscale,
+    "polish": flow_polish,
     "assemble": flow_assemble,
     "trim": flow_trim,
     "freeze": flow_freeze,
@@ -2674,10 +2704,13 @@ async def api_shots(file: UploadFile = File(...), prompt: str = Form(...),
                     project: str = Form(None), shot_id: str = Form(None),
                     user: str = Form(None), client: str = Form(None)):
     # model: 'ltxv2b' (fast, ~8 s) | 'wan14b' (Wan 2.2 14B quality, ~10 min,
-    # 480p only — 720p failed the VRAM gate). Validate up front so a bad name
+    # 480p only — 720p failed the VRAM gate) | 'wan14b_fast' (same experts +
+    # lightx2v 4-step distilled LoRA, ~2 min at 480p, equal-or-better
+    # sharpness — 2026-12-13 measurement). Validate up front so a bad name
     # is a clean 400, not a job error. Omitted dims/frames/fps -> model-native
-    # defaults (ltxv2b: 768x512/97f/25fps; wan14b: 832x480/81f/16fps).
-    # steps/strength are LTXV-only (Wan sampling is fixed: 20+20 steps, cfg 5).
+    # defaults (ltxv2b: 768x512/97f/25fps; wan14b[_fast]: 832x480/81f/16fps).
+    # steps/strength are LTXV-only (Wan sampling is fixed: base 20+20 steps
+    # cfg 5 / fast 4 steps cfg 1 via WAN_FAST_* env).
     # project/shot_id (Films B1): optional — register the finished take in the
     # project's takes.json + production/clips/. Absent = legacy behavior.
     # end_keyframe (Films B2): optional second keyframe -> FLF2V (wan14b only);
@@ -2687,7 +2720,7 @@ async def api_shots(file: UploadFile = File(...), prompt: str = Form(...),
     except ValueError as e:
         raise HTTPException(400, str(e))
     if end_keyframe is not None and m == "ltxv2b":
-        raise HTTPException(400, "end_keyframe is wan14b-only (FLF2V); omit it for ltxv2b")
+        raise HTTPException(400, "end_keyframe is wan14b/wan14b_fast-only (FLF2V); omit it for ltxv2b")
     if project and not projects.exists(project):
         raise HTTPException(400, f"project not found: {project}")
     d = wf.SHOT_MODEL_DEFAULTS[m]
@@ -2695,11 +2728,11 @@ async def api_shots(file: UploadFile = File(...), prompt: str = Form(...),
     h = int(height) if height is not None else d["height"]
     f = int(frames) if frames is not None else d["frames"]
     r = float(fps) if fps is not None else d["fps"]
-    if m == "wan14b":
+    if m in ("wan14b", "wan14b_fast"):
         if (w, h) not in wf.WAN_RESOLUTIONS:
-            raise HTTPException(400, f"wan14b supports {sorted(wf.WAN_RESOLUTIONS)} only")
+            raise HTTPException(400, f"{m} supports {sorted(wf.WAN_RESOLUTIONS)} only")
         if (f - 1) % 4 != 0:
-            raise HTTPException(400, "wan14b frames must be 4k+1 (e.g. 49, 81, 121)")
+            raise HTTPException(400, f"{m} frames must be 4k+1 (e.g. 49, 81, 121)")
     # collision-free name for the end keyframe (the start keyframe keeps its
     # own filename; both land in ComfyUI input/ under distinct names).
     end_name = None
@@ -2880,6 +2913,38 @@ async def api_upscale(file: UploadFile = File(...), pipeline: str = Form("b"),
             raise
         video_rel = f"media_jobs/{jid}/input/{file.filename}"
         enqueue_job(jid, "upscale", payload, {"video_rel": video_rel})
+    return {"job_id": jid}
+
+
+@app.post("/polish")
+async def api_polish(file: UploadFile = File(...), fps_in: float = Form(16.0),
+                     multiplier: int = Form(2), scale: float = Form(2.0),
+                     quality: str = Form("ULTRA"), fg_mode: str = Form("MEDIUM"),
+                     user: str = Form(None), client: str = Form(None)):
+    # RTX finishing pass (NVIDIA VFX nodes): interpolated frame-rate bump +
+    # AI super-resolution. Validate ranges at submit so a bad request is a
+    # clean 400. fps_in is the source clip's rate (wan shots: 16); output is
+    # fps_in*multiplier at scale x resolution.
+    if not (2 <= multiplier <= 16):
+        raise HTTPException(400, "multiplier must be 2-16")
+    if not (1.0 <= scale <= 4.0):
+        raise HTTPException(400, "scale must be 1.0-4.0")
+    if quality not in ("LOW", "MEDIUM", "HIGH", "ULTRA"):
+        raise HTTPException(400, "quality must be LOW|MEDIUM|HIGH|ULTRA")
+    if fg_mode not in ("LOW", "MEDIUM", "HIGH"):
+        raise HTTPException(400, "fg_mode must be LOW|MEDIUM|HIGH")
+    with job_slot():
+        payload = {"fps_in": fps_in, "multiplier": multiplier, "scale": scale,
+                   "quality": quality, "fg_mode": fg_mode,
+                   "user": user, "client": client}
+        jid = new_job("polish", payload)
+        try:
+            await save_upload(jid, file)
+        except Exception as e:  # M4: failed submission = error, not zombie "queued"
+            set_status(jid, "error", error=f"submission failed: {type(e).__name__}: {e}")
+            raise
+        video_rel = f"media_jobs/{jid}/input/{file.filename}"
+        enqueue_job(jid, "polish", payload, {"video_rel": video_rel})
     return {"job_id": jid}
 
 

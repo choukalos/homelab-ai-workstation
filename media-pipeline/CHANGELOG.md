@@ -1,5 +1,36 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-13 — Fast Wan path (wan14b_fast) + RTX polish (/polish)
+
+Inspired by a community MiniMax-H3 workflow (few-step distillation + NVIDIA
+RTX finishing). Strictly additive — base models and existing flows unchanged.
+
+- `workflows.py`: `wan22_i2v_fast()` / `wan22_flf2v_fast()` — same GGUF A14B
+  dual experts + lightx2v 4-step self-forcing distillation LoRAs
+  (`wan2.2_i2v_lightx2v_4steps_lora_v1_{high,low}_noise.safetensors`),
+  4 steps / cfg 1.0 / euler-simple / shift 8.0 (env: `WAN_FAST_STEPS`,
+  `WAN_FAST_SHIFT`, `WAN_FAST_LORA_{HIGH,LOW}`). `rtx_polish()` —
+  `RTXVideoFrameGeneration` + `RTXVideoSuperResolution` (Comfy-Org
+  ComfyUI_Nvidia_VFX_Nodes + nvidia-vfx 0.2.0.0, installed under
+  /basedir/custom_nodes — the BASE_DIRECTORY custom-node load path).
+- `server.py`: `wan14b_fast` in `SHOT_MODELS` (same 480p/720p + 4k+1 gates,
+  FLF2V via `end_keyframe`); new `POST /polish` (multipart; `fps_in`,
+  `multiplier` 2–16, `scale` 1–4, `quality`, `fg_mode`; submit-time 400s).
+- `metering.py`: `wan14b_fast` label `wan2.2-14b-i2v-fast-4step`
+  (env `WAN_FAST_METERING_LABEL`); `polish` → `nvidia-vfx-rtx` (no work
+  units — SDK-level work).
+
+Measurements (2026-12-13, GPU 1 RTX PRO 4000 24 GB, 832×480×81f, same
+keyframe/seed): base 1034.8 s vs fast 170.4 s cold / 123.1 s warm (~7×);
+final-frame Laplacian variance 8.9 (fast) vs 3.7 (base) — distillation keeps
+or increases motion amplitude; shift 5.0 ≈ 8.0. Polish: 81f 832×480@16 →
+161f 1664×960@32 in 14.0 s.
+
+QA: graph sanity (py_compile + graph asserts), 3/3 negative submit tests
+(clean 400s), live E2E `/shots model=wan14b_fast` 176 s → `/polish` →
+ffprobe 1664×960@32/161f PASS. Caveat: nvvfx prefers torch cu130 (running
+cu128) — re-test after torch upgrades.
+
 ## 2026-12-04 — Kind-agnostic durable-record asset paths (takes.json, state.json)
 
 Project-store asset registration (`POST /projects/{slug}/assets`) now accepts
