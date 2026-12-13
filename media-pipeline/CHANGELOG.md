@@ -1,5 +1,32 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-13 — SageAttention experiment: NOT wired in (verdict recorded)
+
+Tested the Reddit-workflow trick (SageAttention via KJNodes'
+`PathchSageAttentionKJ`) on the new `wan14b_fast` path. **No code change —
+intentionally not integrated.**
+
+- Build: SageAttention **2.2.0 from source** in the comfyui venv
+  (`thu-ml/SageAttention`, `TORCH_CUDA_ARCH_LIST=12.0`, nvcc 12.8, ~3 min);
+  `sageattn_qk_int8_pv_fp16_cuda` kernel verified on GPU 1 (sm_120).
+  **KJNodes** installed in `/basedir/custom_nodes` (same dir rule as the VFX
+  nodes). Both stay installed, unused by any shipped graph.
+- Do NOT use ComfyUI's `--use-sage-attention` flag: it selects the Triton
+  backend, which black-frames some Wan/Qwen models (ComfyUI discussion
+  #11583). The KJNodes patch node with an explicit backend is the safe route.
+- Speed (wan14b_fast 832×480×81f, same seed, warm — ComfyUI node cache makes
+  identical-graph reruns instant, so A/B needs a fresh seed):
+  no-Sage 120.1 s → fp16-PV 108.1 s (**+10%**) → fp8-PV 99.1 s (**+17.5%**).
+  Far below the ~30% community figures, which were measured on 40-step
+  sampling; at 4-step distilled sampling the fixed load/VAE/decode share is
+  much larger.
+- Quality: sharpness preserved (6.5–6.7 vs 6.5 proxy), no artifacts — but
+  trajectories drift (mean |pixel diff| vs no-Sage grows ~7→13/255 over the
+  clip).
+- Verdict: 10–17% is not worth the dependency + drift on an already-7×-faster
+  path. Revisit only for high-step models (e.g. a future MiniMax H3 eval,
+  where attention share is larger).
+
 ## 2026-12-13 — Fast Wan path (wan14b_fast) + RTX polish (/polish)
 
 Inspired by a community MiniMax-H3 workflow (few-step distillation + NVIDIA

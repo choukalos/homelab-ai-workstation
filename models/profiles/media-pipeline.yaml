@@ -52,6 +52,7 @@ security:
   - Mounts /var/run/docker.sock — needed for docker exec/cp into comfyui_backend (trusted host)
 
 notes:
+  - "2026-12-13: fast Wan path + RTX polish shipped (wan14b_fast shot model, POST /polish) — see media-pipeline/CHANGELOG.md. SageAttention experiment verdict (same day): sageattention 2.2.0 (source-built, sm_120) + KJNodes installed in the comfyui venv / /basedir/custom_nodes but deliberately NOT wired into any shipped graph (+10–17.5% at 4-step sampling, trajectory drift — details in CHANGELOG)."
   - "2026-11-04: job visibility — `GET /jobs` (durable jobs.jsonl ledger + live registry; filters status/client/user/flow/since/limit), job IDs logged to container log on submit/finish, structured 404 on unknown job. Contract: docs/matrix_media_pipeline_api.md. Thor-side MCP additions spec: docs/thor_media_mcp_handoff.md; client orchestration skill spec: docs/media_film_skill_spec.md."
   - "2026-08-27: containerized (was a host nohup process + staged systemd unit). Now built from media-pipeline/Dockerfile and managed via compose/comfyui.yml (profile image); starts/stops with ComfyUI. Rebuild: model-manager rebuild media-pipeline."
   - "Config source: /home/chuck/homelab/.env (MAX_CONCURRENT_JOBS, ...). Loaded at startup."
