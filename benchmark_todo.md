@@ -113,13 +113,17 @@ Policy (unchanged):
 
 - [x] Judge profile + batch scorer (`models/profiles/judge.yaml`,
       `scripts/workbench_score.py`, `model-manager judge`) — 2026-12-19
-- [ ] Author the 12-task suite + deterministic graders (dev-ops tool-chain
-      tasks first — highest value); collector writes the manifest/transcript
-      contract the scorer already consumes
-- [ ] Harness script (extend benchmark.sh or new sibling — decide)
-- [ ] LLM-judge rubrics for copy + planning (matrix-coder as judge)
-- [ ] Reference-model anchor for judge recalibration
+- [x] Author the 12-task suite + deterministic graders + collector — DONE
+      2026-12-19 (`scripts/benchmark/` + `scripts/workbench_collect.py`; see
+      TODO.md for the verification evidence). First leaderboard row:
+      qwen38-27b composite **88.8** (suite v1, quick tier, judge fp e1672ca4).
+- [x] Harness — decided: new sibling (`scripts/workbench_collect.py` +
+      `scripts/benchmark/` package); benchmark.sh untouched for perf categories
+- [x] LLM-judge rubrics for copy + planning — baked into suite v1 task specs
+- [ ] Reference-model anchor for judge recalibration (anchor = qwen38-27b's
+      stored quick-run transcripts; re-grade on judge change)
 - [ ] Decide quick-tier pass/fail thresholds
+- [ ] Full-tier (12-task) first run — schedule alongside an Experiment 15 window
 
 ---
 

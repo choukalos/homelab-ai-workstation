@@ -1,0 +1,14 @@
+{
+  "task": "copy_release_notes",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "/data/models/qwen4-35b-a3b-fp8",
+    "fingerprint": "e1672ca40d46df39",
+    "resolved_at": "2026-12-19T15:41:29Z"
+  },
+  "score_raw": 4,
+  "score_norm": 0.75,
+  "reason": "All three features are covered accurately with a friendly, concrete homelab voice, no banned hype words, plain text, and ~99 words (within 60-120); however, it invents minor details not in the brief (GitHub release channel, 'less disk overhead' as a dedup speed benefit) and the call to action is followed by a closing tagline rather than ending on the CTA itself.",
+  "scored_at": "2026-12-19T15:41:36Z"
+}

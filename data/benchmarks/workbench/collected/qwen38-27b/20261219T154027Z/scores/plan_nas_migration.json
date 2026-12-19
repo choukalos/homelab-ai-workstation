@@ -1,0 +1,14 @@
+{
+  "task": "plan_nas_migration",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "/data/models/qwen4-35b-a3b-fp8",
+    "fingerprint": "e1672ca40d46df39",
+    "resolved_at": "2026-12-19T15:41:29Z"
+  },
+  "score_raw": 4,
+  "score_norm": 0.75,
+  "reason": "The plan follows the required data-safe ordering (bulk copy \u2192 verify \u2192 service config \u2192 snapshot rebuild \u2192 delta sync \u2192 verify \u2192 cutover), stays strictly within self-hosted LAN tooling (rsync/ssh/samba/rsnapshot), and is highly actionable with concrete commands, expected durations, and a timeline. It falls short of excellent on rollback depth \u2014 step 22 only says to keep the old NAS around and 'compare,' without an explicit revert procedure for hostnames/IPs and client remounts \u2014 plus minor technical slips (a dry-run rsync cannot 'create the directory skeleton,' and using getfacl/setfacl restore instead of `rsync -aAXH` is a workaround for what the flags handle natively).",
+  "scored_at": "2026-12-19T15:41:38Z"
+}

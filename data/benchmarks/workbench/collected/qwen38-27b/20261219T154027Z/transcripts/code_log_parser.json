@@ -1,0 +1,26 @@
+{
+  "task_id": "code_log_parser",
+  "domain": "coding",
+  "tier_quick": true,
+  "started_at": "2026-12-19T15:40:30Z",
+  "finished_at": "2026-12-19T15:40:32Z",
+  "duration_s": 1.69,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 166,
+    "completion": 373,
+    "total": 539,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "```python\nimport re\n\n_LOG_PATTERN = re.compile(\n    r'^(?P<ip>\\S+)'\n    r' \\S+'\n    r' (?P<user>\\S+)'\n    r' \\[(?P<time>[^\\]]+)\\]'\n    r' \"(?P<request>[^\"]*)\"'\n    r' (?P<status>\\d+)'\n    r' (?P<bytes>\\S+)'\n    r' \"(?P<referer>[^\"]*)\"'\n    r' \"(?P<user_agent>[^\"]*)\"'\n    r'\\s*$'\n)\n\n\ndef parse_line(line: str) -> dict | None:\n    \"\"\"Parse an nginx combined-format access-log line into a dict.\n\n    Returns None for malformed or empty lines.\n    \"\"\"\n    if not line or not line.strip():\n        return None\n\n    m = _LOG_PATTERN.match(line.strip())\n    if m is None:\n        return None\n\n    user = m.group(\"user\")\n    if user == \"-\":\n        user = None\n\n    body_bytes = m.group(\"bytes\")\n    if body_bytes == \"-\":\n        body_bytes = None\n    else:\n        try:\n            body_bytes = int(body_bytes)\n        except ValueError:\n            body_bytes = None\n\n    return {\n        \"ip\": m.group(\"ip\"),\n        \"user\": user,\n        \"time\": m.group(\"time\"),\n        \"request\": m.group(\"request\"),\n        \"status\": int(m.group(\"status\")),\n        \"bytes\": body_bytes,\n        \"referer\": m.group(\"referer\"),\n        \"user_agent\": m.group(\"user_agent\"),\n    }\n```",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 6,
+    "total": 6,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

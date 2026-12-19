@@ -79,8 +79,12 @@ slots × ctx). Quick tier ~15 min, full tier ~30–45 min, unattended.
       resumable, judge-fingerprint stamped, leaderboard.jsonl on full coverage),
       `model-manager judge show|score`. Verified end-to-end vs live Qwen4 daily
       (fixture run scored 5/5; reasoning-token budget fix included).
-- [ ] Author 12-task suite + deterministic graders + collector (dev-ops tasks first;
-      collector bakes judge prompts into transcripts per the scorer contract)
+- [x] Author 12-task suite + deterministic graders + collector — DONE 2026-12-19:
+      `scripts/benchmark/` (suite_v1: 5 devops mock-tool + 3 coding hidden-test +
+      2 copy + 2 planning; graders; baked judge prompts), `scripts/workbench_collect.py`
+      (quick 5-task / full 12-task tiers), selftest + stub-run verifier pass. E2E
+      verified vs live daily: quick run 5/5, judged (copy 4/5, planning 4/5),
+      leaderboard composite 88.8. First baseline row: qwen38-27b @ suite v1.
 - [ ] Reference-model anchor + judge-change re-grade automation
 
 ### Backup chain: Lego → Athena + Lego data cleanup (2026-09-27)
