@@ -1,5 +1,126 @@
 # Experiment Results
 
+## 🔬 Experiment 15: Basalt engine validation — Qwen3.8-27B (2026-12-19)
+
+> Status: **PREPARED 2026-12-19 — Phase A runnable now (no downtime), Phase B
+> needs a downtime window.** Goal: validate Basalt's perf claims (up to ~2×
+> prefill / ~1.7× decode vs similar engines, self-reported) against our own
+> vLLM numbers, same card, same model. Decision: adopt Basalt as a serving
+> engine (for the daily or for Exp 13/14 candidates) or keep vLLM.
+
+### Why
+
+Basalt (basaltllm.com, github.com/jesdga95/basalt) is purpose-built for
+**SM120 Blackwell — our exact cards** — and its v0.9.0 (2026-12-18) release
+notes confirm it officially supports **both** Exp 13/14 candidates (Muse
+Glimmer 1.5, Mistral 5 Nano incl. second-card expert tiering, 64 slots, MTP
+drafting, 1M ctx verified). If its claims hold on our hardware, it changes the
+serving picture for everything in the queue. Validate on a model we already
+have deep vLLM baselines for before trusting it with new ones.
+
+⚠️ **Note (2026-12-19):** the *live* daily container (`qwen38`) is actually
+serving `/data/models/qwen4-35b-a3b-fp8` under the legacy alias `qwen38-27b`
+(Qwen4-35B-A3B FP8 — user swap 2026-12-05, commit `fcc9fd0`; 27B NVFP4
+rollback config preserved in `compose/legacy/`). The experiment therefore
+covers **two A/B pairs in one window**:
+
+| Pair | Basalt pack | vLLM reference | Purpose |
+|---|---|---|---|
+| A | `Qwen3.8-27B-QUASAR-NVFP4.basalt` (21.1 GB, on disk ✅) | recorded 27B baselines: 123.95 / 136.7 tok/s decode (Phase-4 config, MTP incl.) | engine claim vs deep history |
+| B | `jesdga/Qwen4-35B-A3B-Basalt` → `Qwen4-35B-A3B-NVFP4.basalt` (downloading 2026-12-19) | **the live daily** (Qwen4-35B-A3B FP8, MTP 3, kv nvfp4, 256K, seqs 5) | engine claim vs what's *actually* running |
+
+Pair B is the decision-relevant one. Quant caveat applies to both (Basalt
+NVFP4/QUASAR vs daily FP8): perf A/B valid, quality deltas confounded — any
+quality judgment needs the workbench suite. `Qwen4-35B-A3B-MXFP8.basalt`
+exists in the same repo as the quant-fairer variant if quality comparison
+ever matters (not downloaded). Basalt also exercises its MoE
+expert-tiering on pair B — the feature Exp 14 (NemoChonk) would depend on.
+
+### Host prerequisites (verified 2026-12-19)
+
+| Need | Have | Verdict |
+|---|---|---|
+| Linux x86-64, glibc ≥ 2.38 | Ubuntu 24.04 (glibc 2.39) | ✓ |
+| Driver R580+ | 595.112.07 | ✓ |
+| GCC 13+ / Python 3.10+ (source build only) | gcc 13.3 / Python 3.12.3 | ✓ |
+| CMake 3.30+ / Ninja | absent — **only needed for source builds**; release archive path avoids them | n/a |
+| CUDA 13 cuBLAS at runtime | not confirmed — `basalt doctor` names it; fix = `apt install libcublas` (CUDA 13 repo) | ⚠ check in Phase A |
+| Disk for pack + archive | 638 GB free | ✓ |
+
+Repo cloned for reference: `/home/chuck/workspace/basalt-eval/basalt` (shallow).
+
+### Phase A — prep (no downtime) — ✅ DONE 2026-12-19
+
+1. ✅ v0.9.0 Linux x64 release archive → `/home/chuck/data/models/basalt/basalt-v0.9.0-linux-x64/`; `uv sync` clean.
+2. ✅ `bin/basalt doctor`: driver 595.112.07 (CUDA 13.2) ✓, **both GPUs seen as SM 12.0** (RTX PRO 5000 72GB + RTX PRO 4000) ✓. Only gap was cuBLAS 13 → fixed **without sudo**: `libcublas-13-1_13.2.2.2` .deb extracted to `/home/chuck/data/models/basalt/cuda-libs/`, loaded via `LD_LIBRARY_PATH` (see `start-basalt.sh`). Doctor now fully green.
+3. ✅ Pack downloaded: `models/Qwen3.8-27B-QUASAR-NVFP4.basalt`, 21,149,505,930 bytes (complete, hf-verified).
+4. ✅ Config `/home/chuck/data/models/basalt/basalt_config.json` (v2): GPU 0, `max-context: 262144` (matches daily), `kv: int8` (daily uses nvfp4 KV — difference to note; `kv: nvfp4` is a Phase B variant to try), port **8001**, host 127.0.0.1 (bench-local; daily is 0.0.0.0:8000).
+5. ✅ `basalt config check` → exit 0. Server **not started** — the daily owns the 72 GB card.
+
+Launch (Phase B only, daily stopped): `/home/chuck/data/models/basalt/start-basalt.sh`.
+
+### Phase B — A/B window (~1–2 h downtime)
+
+1. Stop the daily (`scripts/model-manager`).
+2. **Pair A:** start Basalt with the Qwen3.8-27B pack (`start-basalt.sh`);
+   record startup VRAM; run the measurements below; stop.
+   **Pair B:** swap the config's `model` to the Qwen4 NVFP4 pack; restart;
+   same measurements. (Both pairs in the same window — the daily stays down.)
+3. Measure, same shapes as our probes (`scripts/bench_sse.py` / `benchmark.sh`):
+   - **Prefill:** PP tok/s @ 16K prompt (Basalt ships `bin/basalt-bench`).
+   - **Decode:** greedy tok/s, c=1 (with and without its MTP/draft if the pack
+     supports one — the daily's 136.7 baseline *includes* MTP).
+   - **TTFT** + concurrency ladder 1 / 4 / 5+ (daily runs `--max-num-seqs 5`).
+   - Optional: workbench quick-tier suite once `benchmark_todo.md` tasks exist.
+4. Restore the daily; verify health.
+
+### Comparisons & caveats
+
+- vs recorded vLLM 27B baselines (123.95 / 136.7 tok/s decode, Phase-4 config).
+- **Quant caveat:** the Basalt pack is **QUASAR-NVFP4 (FP8 head)**, our daily
+  weights are **unsloth NVFP4** — same base model, different quant lineage.
+  Perf A/B is valid (same arch/size class); *quality* deltas are confounded —
+  any quality judgment needs the workbench suite, not vibes.
+- Engine is young, single-author — this experiment is the local verification
+  of the marketing numbers; treat website figures as hypotheses.
+
+### Decision rule
+
+Adopt Basalt (at least for Exp 13/14 candidates) **iff**: decode/prefill
+materially beats the vLLM baselines on our card AND a workbench quick-tier
+run shows no quality regression vs expectations. Otherwise log results, keep
+vLLM, revisit at the next release.
+
+- [x] Phase A: archive + doctor + pack download + config (done 2026-12-19 — see above)
+- [ ] Phase B: downtime A/B window — **both pairs** (Qwen3.8-27B + live-daily Qwen4 NVFP4), numbers into `data/benchmarks/`
+- [ ] Qwen4 pack download (started 2026-12-19, `qwen4_pack_download.log`)
+- [ ] Decision + EXPERIMENTS_RESULTS verdict
+- [ ] Optional: repeat with `jesdga/Qwen4-35B-A3B-Basalt` vs the *live* daily
+
+## ⏸️ Experiment 13: Muse-Glimmer-1.5-30B-NVFP4 — PARKED, phase 0 done (2026-12-19)
+
+**Status: parked until upstream engine support lands** (Chuck's decision,
+2026-12-19). Bench with the new workbench suite (`benchmark_todo.md`), not the
+old quality files.
+
+Phase 0 findings (2026-12-19):
+- **vLLM: not in any release.** Support = draft PR [vllm-project#75696](https://github.com/vllm-project/vllm/pull/75696) (Meta, opened 2026-12-18, after v0.35.0). SGLang draft PR #59492; llama.cpp draft PRs #35153 (vision/video) + #35154 (hybrid SWA KV). Meta's GETTING_STARTED: "do not expect optimal speed until the upstream changes have landed."
+- **Fit:** NVFP4 weights 17.4 GB + DFlash-2 drafter 1.9 GB → ~50 GB KV headroom on the 72 GB card = the "many slots" candidate. Blackwell-native NVFP4 path (SM120 OK).
+- **Recommended sampling:** temp 1.0 / top_p 0.95 / top_k 64; `reasoning_effort` high|xhigh for agentic.
+- **Alt engine:** Basalt (SM120-native, basaltllm.com) — no Muse `.basalt` pack found yet; check the HF org.
+
+## ⏸️ Experiment 14: Mistral 5 Nano / NemoChonk 95B-A7B Preview — PARKED, phase 0 done (2026-12-19)
+
+**Status: parked; SM120 viability is the gating unknown** (Chuck's decision,
+2026-12-19).
+
+Phase 0 findings (2026-12-19):
+- **Engine:** Mistral-maintained vLLM fork `mistral/Mistral5-NemoChonk-Preview` (source build; not upstream vLLM). Wants Py 3.11–3.14, CUDA 13.x, torch 2.14, FlashInfer 0.7.6.
+- **🚩 Hardware matrix excludes our cards:** README lists Blackwell SM100/SM103 (B200/GB200/B300/GB300) + Hopper SM90 only. RTX PRO 5000/4000 = SM120 — unlisted. Fast path uses FlashMLA SM100 + CuTe-DSL kernels; Triton fallbacks exist but SM120 support is unconfirmed. Cheap probe (precompiled wheel, no downtime) before any window.
+- **Fit:** ~58 GiB MXFP4 on the 72 GB card leaves ~12–14 GiB KV/compute (few slots, moderate ctx — not the 1M headline). RTX PRO 4000 (24 GB) as peer GPU is the attractive config (Basalt's expert-tiering or the fork's multi-GPU loader).
+- **Built-in MTP** (3-token) speculative decoding in the checkpoint; `reasoning_effort` low/high/max; sampling temp 1.0 / top_p 1.0 / min_p 0.005.
+- **Update 2026-12-19:** Basalt v0.9.0 release notes confirm Mistral 5 Nano runs on Basalt — 59.2 GB MXFP4 pack from Mistral's own checkpoint, expert tiering VRAM→peer-GPU→RAM (up to 3 peer cards, `--gpu-mode peer`), 64 concurrent slots, MTP drafting, 1M ctx verified end-to-end. On a 32 GB card ~270/512 experts/layer stay VRAM-resident; our 72+24 GB should hold far more. See Experiment 15 (validate Basalt first).
+
 ## ⏳ Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp b13019 (2026-12-05)
 
 > Status: **PREPARED 2026-12-05 — NOT YET RUN.** Artifacts in place:

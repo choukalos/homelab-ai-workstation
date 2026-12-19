@@ -9,6 +9,49 @@ completed plan/todo/handoff files retired — see Done below).
 
 ## Active
 
+### Experiment 15: Basalt engine validation — Qwen3.8-27B + live daily Qwen4 (2026-12-19)
+
+Validate Basalt's perf claims vs our vLLM baselines, same card. **Two A/B pairs
+in one window:** pair A = Qwen3.8-27B QUASAR pack vs recorded 27B baselines
+(123.95/136.7 tok/s); pair B = Qwen4-35B-A3B-NVFP4 pack vs the **live daily**
+(Qwen4-35B-A3B FP8 — the actual daily since the 2026-12-05 user swap, commit
+`fcc9fd0`; 27B rollback config in `compose/legacy/`). Full plan + prereq table
++ decision rule: `EXPERIMENTS_RESULTS.md` (Experiment 15). Repo cloned:
+`/home/chuck/workspace/basalt-eval/basalt`.
+
+- [x] Phase A (no downtime) — **DONE 2026-12-19**: v0.9.0 archive + `uv sync` + cuBLAS 13.2.2 (sudo-free, `cuda-libs/` + `LD_LIBRARY_PATH`) + 21.1 GB Qwen3.8 pack + config (GPU 0, 256K ctx, kv int8, port 8001) + `config check` exit 0. Launch: `/home/chuck/data/models/basalt/start-basalt.sh` (Phase B only — daily must be stopped)
+- [ ] Qwen4-35B-A3B-NVFP4 pack download (started 2026-12-19; MXFP8 variant left undownloaded — quant-fairer option only)
+- [ ] Phase B (downtime window): stop daily → pair A then pair B → PP@16K + decode c=1 + TTFT + concurrency ladder (1/4/5) per pair → restore daily
+- [ ] Decision: adopt (at least for Exp 13/14) or keep vLLM; quant caveat applies to quality only
+
+### Experiment 13: Muse-Glimmer-1.5-30B-NVFP4 (2026-12-19)
+
+**PARKED — waiting for upstream engine support to settle.** Phase 0 research
+2026-12-19: vLLM support is draft PR vllm-project#75696 (opened 2026-12-18,
+post-v0.35.0 — not in any release); llama.cpp draft PRs #35153/#35154; Meta's
+own guide says "do not expect optimal speed until the upstream changes have
+landed". NVFP4 weights 17.4 GB (+1.9 GB DFlash-2 drafter) → many slots on the
+72 GB card. Design + bench plan: `benchmark_todo.md` (workbench suite) — run
+the new benchmark, not the old quality files.
+
+- [ ] **Basalt path (preferred first try):** `jesdga/Muse-Glimmer-1.5-Basalt` pack exists (verified 2026-12-19) — SM120-native engine, sidesteps the vLLM PR; build + download + smoke test
+- [ ] Watch: vllm-project#75696 merge status (+ llama.cpp PRs) — fallback path when merged/released
+- [ ] Then: build/run on full 72 GB card (downtime window), max-slots sizing, workbench suite
+
+### Experiment 14: Mistral 5 Nano / NemoChonk 95B-A7B Preview (2026-12-19)
+
+**PARKED — waiting for engine support to settle; SM120 viability unproven.**
+Phase 0 research 2026-12-19: official path is the Mistral-maintained vLLM fork
+(`mistral/Mistral5-NemoChonk-Preview`, source build). Supported matrix lists
+SM100/SM103 (B200/GB200/B300/GB300) + SM90 (H100/H200) only — **our RTX PRO
+5000/4000 are SM120, not listed**. ~58 GiB MXFP4 fits the 72 GB card but leaves
+~12–14 GiB KV; the RTX PRO 4000 (24 GB) as peer GPU is the attractive config.
+
+- [ ] **Basalt path (preferred first try):** `rapidraid/NemoChonk-Nano-95B-A7B-MXFP4-Basalt` pack exists, 35.7k downloads (verified 2026-12-19) — SM120-native, sidesteps the fork's SM100-only matrix; consider 72+24 GB multi-GPU expert tiering
+- [ ] Fallback probe (no downtime): clone Mistral fork, precompiled-wheel install on SM120 — does it load/detect the GPU?
+- [ ] Watch upstream (vLLM release notes / Mistral fork README) for SM120 support
+- [ ] Then (downtime window): max-slots sizing, workbench suite (`benchmark_todo.md`)
+
 ### Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp (2026-12-05)
 
 Prepped + GPU-verified, **not yet run** — needs a downtime window (daily vLLM stopped,
@@ -21,6 +64,17 @@ the daily 27B).
 - [ ] Bench: QSA ladder + 3×200K concurrency (`qwen4_q8_bench.sh bench`); probe np=4 if headroom
 - [ ] Quality pass (coding / tool-calling) vs the 27B daily; decision: keep or promote
 - [ ] Phase 2 (optional): MTP draft decode (`--spec-type draft-mtp`, sidecar already on disk)
+
+### Benchmark redesign — workbench suite (2026-12-19)
+
+Design agreed (see **`benchmark_todo.md`**): workload-shaped task suite
+(DevOps tool chains 25 / coding 30 / copywriting 20 / planning 25) with
+auto-graders + deferred LLM-judge; headline = tasks-correct-per-minute at
+per-model concurrency ladder; keeps existing perf/sizing metrics (PP/gen,
+slots × ctx). Quick tier ~15 min, full tier ~30–45 min, unattended.
+
+- [ ] Author 12-task suite + deterministic graders (dev-ops tasks first)
+- [ ] Harness script + judge rubrics + reference-model anchor
 
 ### Backup chain: Lego → Athena + Lego data cleanup (2026-09-27)
 
