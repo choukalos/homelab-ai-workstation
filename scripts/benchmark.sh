@@ -1,10 +1,26 @@
 #!/usr/bin/env bash
-# matrix-benchmark — Local benchmark harness for Matrix models
+# matrix-benchmark — Unified benchmark wrapper for Matrix models
+#
+# Wrapper over two halves (benchmark_todo.md):
+#   * PERF  — latency/throughput/stress/GPU + baseline diff (this script)
+#   * QUALITY — workbench suite v1 collection (scripts/workbench_collect.py,
+#     category: workbench | quality; graded later via `model-manager judge score`)
+#
 # Usage: benchmark.sh [OPTIONS]
 #
 # Options:
-#   --profile PROFILE    Profile to benchmark (default: matrix-coder)
-#   --category CAT       all | latency | throughput | quality | stress | gpu (default: all)
+#   --profile PROFILE    Profile to benchmark. DEFAULT (no --profile): auto —
+#                        the active experiment (state/active_experiment) if one
+#                        is running, else the daily (matrix-coder).
+#   --category CAT       all | latency | throughput | workbench | quality | stress | gpu
+#                        | quality-legacy (deprecated manual-review files)
+#                        (default: all — perf categories + workbench quick)
+#   --variant NAME       Tag this run (re-runs after changes don't clobber):
+#                        appended to the output dir + recorded in summary.json.
+#                        e.g. --variant post-mtp-tune, --variant nvfp4-kv
+#   --candidate NAME     Candidate name for workbench runs (default: profile)
+#   --endpoint URL       Override the endpoint (e.g. Basalt on :8001)
+#   --wb-tier TIER       Workbench tier: quick | full (default: quick)
 #   --output DIR         Output directory (default: data/benchmarks/results/TIMESTAMP)
 #   --baseline           Compare against baseline
 #   --update-baseline    Update the baseline
@@ -14,6 +30,12 @@
 #   --concurrent N       Concurrent requests for stress test (default: 4)
 #   --tokens N           Tokens to generate for throughput test (default: 512)
 #   --help               Show this help
+#
+# Examples:
+#   benchmark.sh                                  # auto: active experiment or daily
+#   benchmark.sh --variant post-tune --baseline   # re-run + diff vs baseline
+#   benchmark.sh --category workbench --wb-tier full
+#   benchmark.sh --endpoint http://localhost:8001/v1 --candidate basalt-qwen38
 
 set -uo pipefail
 
@@ -24,7 +46,8 @@ BASELINE_DIR="$BENCHMARK_DIR/baseline"
 RESULTS_DIR="$BENCHMARK_DIR/results"
 
 # Defaults
-PROFILE="matrix-coder"
+PROFILE=""            # empty = auto-resolve (active experiment, else matrix-coder)
+PROFILE_EXPLICIT=0
 CATEGORY="all"
 OUTPUT_DIR=""
 DO_BASELINE=0
@@ -34,6 +57,11 @@ WARMUP=5
 RUNS=20
 CONCURRENT=4
 TOKENS=512
+VARIANT=""
+CANDIDATE=""
+WB_TIER="quick"
+ENDPOINT_OVERRIDE=""
+STATE_DIR="$BASE_DIR/state"
 
 # Colors
 GREEN='\033[0;32m'
@@ -49,14 +77,18 @@ warn()    { echo -e "  ${YELLOW}⚠${NC}  $1"; }
 fail()    { echo -e "  ${RED}✗${NC}  $1"; }
 
 usage() {
-    head -18 "$0" | tail -16
+    head -38 "$0" | tail -36
     exit 0
 }
 
 # ---- Parse args ----
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --profile)         PROFILE="$2"; shift 2 ;;
+        --profile)         PROFILE="$2"; PROFILE_EXPLICIT=1; shift 2 ;;
+        --variant)         VARIANT="$2"; shift 2 ;;
+        --candidate)       CANDIDATE="$2"; shift 2 ;;
+        --endpoint)        ENDPOINT_OVERRIDE="$2"; shift 2 ;;
+        --wb-tier)         WB_TIER="$2"; shift 2 ;;
         --category)        CATEGORY="$2"; shift 2 ;;
         --output)          OUTPUT_DIR="$2"; shift 2 ;;
         --baseline)        DO_BASELINE=1; shift ;;
@@ -75,8 +107,30 @@ done
 TIMESTAMP=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 TIMESTAMP_DIR=$(date -u '+%Y%m%d_%H%M%S')
 
+# ---- Auto-resolve target when --profile is not given ----
+# Default behavior (agreed 2026-12-19): the wrapper benchmarks whatever is
+# CURRENTLY under test — the active experiment if one is running, else the
+# daily driver. Re-running after a change is then just `benchmark.sh` again
+# (add --variant to keep both runs).
+if [[ -z "$PROFILE" ]]; then
+    ACTIVE_EXP="none"
+    [[ -f "$STATE_DIR/active_experiment" ]] && ACTIVE_EXP=$(cat "$STATE_DIR/active_experiment")
+    if [[ "$ACTIVE_EXP" != "none" && -n "$ACTIVE_EXP" && -f "$PROFILE_DIR/$ACTIVE_EXP.yaml" ]]; then
+        PROFILE="$ACTIVE_EXP"
+        echo -e "${CYAN}Target: active experiment '$PROFILE' (state/active_experiment)${NC}"
+    else
+        PROFILE="matrix-coder"
+        echo -e "${CYAN}Target: daily driver 'matrix-coder' (no active experiment)${NC}"
+    fi
+fi
+[[ -z "$CANDIDATE" ]] && CANDIDATE="$PROFILE"
+
 if [[ -z "$OUTPUT_DIR" ]]; then
-    OUTPUT_DIR="$RESULTS_DIR/$TIMESTAMP_DIR"
+    if [[ -n "$VARIANT" ]]; then
+        OUTPUT_DIR="$RESULTS_DIR/${TIMESTAMP_DIR}__${VARIANT}"
+    else
+        OUTPUT_DIR="$RESULTS_DIR/$TIMESTAMP_DIR"
+    fi
 fi
 
 mkdir -p "$OUTPUT_DIR"
@@ -100,11 +154,17 @@ except:
 " 2>/dev/null)
 
 # Determine endpoint based on backend
-case "$BACKEND" in
-    vllm)  ENDPOINT="http://localhost:8000/v1"; MODEL_ID=$(curl -sf http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['data'][0]['id'] if json.load(open('/dev/stdin','rb'))['data'] else '')" 2>/dev/null || echo "unknown") ;;
-    ollama) ENDPOINT="http://localhost:11434/api"; MODEL_ID="$MODEL_PATH" ;;
-    *)      ENDPOINT="http://localhost:8000/v1"; MODEL_ID="$MODEL_PATH" ;;
-esac
+if [[ -n "$ENDPOINT_OVERRIDE" ]]; then
+    # Explicit override wins (e.g. Basalt engine on :8001, Experiment 15)
+    ENDPOINT="$ENDPOINT_OVERRIDE"
+    MODEL_ID=""
+else
+    case "$BACKEND" in
+        vllm)  ENDPOINT="http://localhost:8000/v1"; MODEL_ID=$(curl -sf http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['data'][0]['id'] if json.load(open('/dev/stdin','rb'))['data'] else '')" 2>/dev/null || echo "unknown") ;;
+        ollama) ENDPOINT="http://localhost:11434/api"; MODEL_ID="$MODEL_PATH" ;;
+        *)      ENDPOINT="http://localhost:8000/v1"; MODEL_ID="$MODEL_PATH" ;;
+    esac
+fi
 
 # If model ID is unknown, try to get it
 if [[ "$MODEL_ID" == "unknown" ]] || [[ -z "$MODEL_ID" ]]; then
@@ -127,6 +187,7 @@ echo -e "  Profile:  $PROFILE"
 echo -e "  Model:    $MODEL_PATH"
 echo -e "  Endpoint: $ENDPOINT"
 echo -e "  Category: $CATEGORY"
+[[ -n "$VARIANT" ]] && echo -e "  Variant:  $VARIANT"
 echo -e "  Timestamp: $TIMESTAMP"
 echo -e "  Output:   $OUTPUT_DIR"
 echo -e "${CYAN}───────────────────────────────────────${NC}"
@@ -336,10 +397,35 @@ print(json.dumps(results, indent=2))
 fi
 
 # ============================================================
-# QUALITY TESTS (outputs for manual review)
+# WORKBENCH QUALITY SUITE (v1 — auto-graded collection)
 # ============================================================
-if [[ "$CATEGORY" == "all" ]] || [[ "$CATEGORY" == "quality" ]]; then
-    section "Quality Tests (for manual review)"
+# Replaces the old manual-review quality files. Collects transcripts against
+# the endpoint under test; grading happens later in one batch pass
+# (`model-manager judge score`) — see benchmark_todo.md.
+if [[ "$CATEGORY" == "all" || "$CATEGORY" == "workbench" || "$CATEGORY" == "quality" ]]; then
+    section "Workbench Quality Suite (tier: $WB_TIER)"
+    [[ "$CATEGORY" == "quality" ]] && info "'quality' now maps to the workbench suite (old manual files: --category quality-legacy)"
+    WB_OUT=$(python3 scripts/workbench_collect.py \
+        --tier "$WB_TIER" \
+        --endpoint "$ENDPOINT" \
+        --candidate "$CANDIDATE" 2>&1) && WB_RC=0 || WB_RC=$?
+    echo "$WB_OUT" | sed 's/^/  /' | tail -8
+    WB_RUN_DIR=$(echo "$WB_OUT" | grep -o '"run_dir": "[^"]*"' | head -1 | cut -d'"' -f4 || true)
+    if (( WB_RC == 0 )); then
+        ok "Workbench collection done (tier: $WB_TIER, candidate: $CANDIDATE)"
+        [[ -n "$WB_RUN_DIR" ]] && info "Run dir: $WB_RUN_DIR"
+        info "Grade later with: model-manager judge score"
+    else
+        warn "Workbench collection reported errors (rc=$WB_RC) — check output above"
+    fi
+fi
+WB_RUN_DIR="${WB_RUN_DIR:-}"
+
+# ============================================================
+# QUALITY TESTS — LEGACY (manual-review files; kept for quality-legacy only)
+# ============================================================
+if [[ "$CATEGORY" == "quality-legacy" ]]; then
+    section "Quality Tests (LEGACY — manual review; prefer --category workbench)"
     
     ENDPOINT_COMPLETIONS="$ENDPOINT/completions"
     
@@ -678,6 +764,9 @@ summary = {
     "model": "$MODEL_PATH",
     "endpoint": "$ENDPOINT",
     "category": "$CATEGORY",
+    "variant": "$VARIANT" or None,
+    "candidate": "$CANDIDATE",
+    "workbench": "$WB_RUN_DIR" or None,
     "params": {
         "warmup": $WARMUP,
         "runs": $RUNS,
@@ -744,10 +833,20 @@ report.append(f"- VRAM after: {g['vram_used_after_mb']}MB")
 report.append(f"- GPU util before/after: {g['gpu_util_before_pct']}% / {g['gpu_util_after_pct']}%")
 report.append("")
 
-report.append("## Quality Files (manual review required)")
+if summary.get('variant'):
+    report.append("## Variant")
+    report.append(f"- {summary['variant']}")
+    report.append("")
+
+report.append("## Quality")
+if summary.get('workbench'):
+    report.append(f"- Workbench collection: {summary['workbench']}")
+    report.append("- Grade with: model-manager judge score")
 quality_files = sorted(glob.glob(os.path.join(output_dir, 'quality_*.md')))
-for qf in quality_files:
-    report.append(f"- {os.path.basename(qf)}")
+if quality_files:
+    report.append("- Legacy manual-review files:")
+    for qf in quality_files:
+        report.append(f"  - {os.path.basename(qf)}")
 report.append("")
 
 with open(os.path.join(output_dir, 'report.md'), 'w') as f:

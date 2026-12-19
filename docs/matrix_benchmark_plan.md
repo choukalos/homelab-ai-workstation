@@ -1,11 +1,23 @@
 # Matrix Benchmark Plan
 
 > Created: 2026-07-03
-> Status: **IMPLEMENTED** — `scripts/benchmark.sh` is live (results in
-> `data/benchmarks/` since 2026-07-03; baseline + per-run snapshots). This doc
-> is its design reference. Model-promotion decisions run on top via the
-> experiment system (`EXPERIMENTS_RESULTS.md` — one experiment = one compose
-> file + profile + benchmark + quality review).
+> Status: **SUPERSEDED IN PART (2026-12-19)** — `scripts/benchmark.sh` remains
+> the unified **wrapper** (perf categories: latency/throughput/stress/GPU +
+> baseline diff), but its manual-review *quality* category has been replaced
+> by the **workbench suite v1** (`scripts/workbench_collect.py` +
+> `scripts/benchmark/`, graded via `model-manager judge score`). The current
+> design of record is **`benchmark_todo.md`** (repo root); this doc describes
+> the historical perf-harness design and is kept for the baseline protocol.
+> Model-promotion decisions run on top via the experiment system
+> (`EXPERIMENTS_RESULTS.md`).
+>
+> Wrapper changes (2026-12-19): default target auto-resolves to the **active
+> experiment** (`state/active_experiment`) or the daily (`matrix-coder`);
+> `--variant NAME` tags re-runs (output dir suffix + summary field) so a
+> changed experiment can be re-benchmarked without clobbering; `--endpoint`
+> overrides for non-vLLM engines (e.g. Basalt :8001); `--category workbench`
+> (or `quality`) delegates to the workbench collector; old manual files live
+> on behind `--category quality-legacy`.
 
 ## Purpose
 

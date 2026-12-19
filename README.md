@@ -121,7 +121,8 @@ home/
   scripts/              # Operational tools
     model-manager       # Mode switching & state management
     preflight.sh        # Pre-launch validation
-    benchmark.sh        # Performance benchmarks
+    benchmark.sh        # Unified benchmark wrapper (perf + workbench quality; see benchmark_todo.md)
+    benchmark/          # Workbench suite v1: tasks, graders, collector (quality side)
     matrix_health.sh    # Quick health checks
     comfyui_venv_deps.sh # Reinstall custom-node deps after a ComfyUI venv rebuild (numpy<2.5 pin)
     backup/              # Lego NAS backup: rsync-over-CIFS snapshots (docs/matrix_backup.md + backup/README.md)
@@ -129,6 +130,7 @@ home/
   media-pipeline/       # Media orchestrator service (Docker build context: server.py, workflows.py, Dockerfile)
   media-mcp-client/     # Pointer to the mcp_media MCP server (source of truth: homelab-ai-harness repo, mcp/servers/media)
   data/benchmarks/      # Benchmark baseline + result snapshots
+    workbench/          # Quality-suite collected runs + leaderboard.jsonl
   state/                # Runtime state (gitignored)
     experiment_archive.md  # Experiment start/end history
   EXPERIMENTS_RESULTS.md # Experiment round results & promotion history
@@ -154,7 +156,8 @@ home/
 | List profiles | `./scripts/model-manager list` |
 | Validate a profile | `./scripts/model-manager profile validate <NAME>` |
 | Run preflight | `./scripts/model-manager preflight <MODE>` |
-| Run benchmarks | `./scripts/model-manager benchmark <PROFILE>` |
+| Run benchmarks | `./scripts/benchmark.sh` (auto-targets the active experiment or daily) |
+| Grade collected workbench runs | `./scripts/model-manager judge score` |
 | Show profile details | `./scripts/model-manager profile show <NAME>` |
 | List experiments | `./scripts/model-manager experiment list` |
 | Start experiment | `./scripts/model-manager experiment start --profile <NAME>` |
@@ -177,7 +180,7 @@ Detailed design docs are in `docs/`:
 - [Media-Pipeline API](docs/matrix_media_pipeline_api.md) — port 8189 contract: endpoints, job model, queue, VRAM budget, metering (incl. TTS voice library, 2026-09-25)
 - [MCP Media Client](media-mcp-client/README.md) — the `mcp_media` MCP server (thor): source of truth is [`mcp/servers/media`](https://github.com/choukalos/homelab-ai-harness/tree/main/mcp/servers/media) in the homelab-ai-harness repo (22 tools, submit-and-poll, voice library, Qwen-Image-2.1 defaults)
 - [Monitoring](docs/matrix_monitoring_health.md) — Health endpoints & metrics
-- [Benchmark Plan](docs/matrix_benchmark_plan.md) — Performance testing approach
+- [Benchmark redesign](benchmark_todo.md) — workbench quality suite + wrapper design (current); [Benchmark Plan](docs/matrix_benchmark_plan.md) — historical perf-harness design
 - [Embeddings Decision](docs/matrix_embeddings_decision.md) — Matrix vs. Thor placement decision
 - [Inventory](docs/matrix_inventory.md) — Append-only system snapshots
 - [Backup](docs/matrix_backup.md) — `/home/chuck/data` → Lego NAS: design, scope decisions, incident history (operations: `scripts/backup/README.md`)

@@ -117,8 +117,19 @@ Policy (unchanged):
       2026-12-19 (`scripts/benchmark/` + `scripts/workbench_collect.py`; see
       TODO.md for the verification evidence). First leaderboard row:
       qwen38-27b composite **88.8** (suite v1, quick tier, judge fp e1672ca4).
-- [x] Harness — decided: new sibling (`scripts/workbench_collect.py` +
-      `scripts/benchmark/` package); benchmark.sh untouched for perf categories
+- [x] Harness — decided: **`benchmark.sh` is the unified wrapper** (2026-12-19):
+      perf categories stay in it; `--category workbench|quality` delegates to
+      `workbench_collect.py`; default target auto-resolves to the active
+      experiment (`state/active_experiment`) else the daily; `--variant NAME`
+      tags re-runs after changes (dir suffix `__variant` + summary.json field,
+      baseline-diff friendly); `--endpoint` override for non-vLLM engines
+      (Basalt :8001); `--candidate` names the workbench run; old manual quality
+      files behind `--category quality-legacy`. Verified end-to-end against the
+      stub endpoint (variant/candidate/workbench fields in summary + report).
+- [ ] Stale metadata: `models/profiles/matrix-coder.yaml` still describes the
+      unsloth 27B, but the live daily is Qwen4-35B-A3B FP8 (2026-12-05 swap)
+      — profile should be updated or a note added (endpoint resolution is
+      live-queried, so the wrapper works regardless)
 - [x] LLM-judge rubrics for copy + planning — baked into suite v1 task specs
 - [ ] Reference-model anchor for judge recalibration (anchor = qwen38-27b's
       stored quick-run transcripts; re-grade on judge change)
