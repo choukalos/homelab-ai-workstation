@@ -1,0 +1,10 @@
+{
+  "task_id": "copy_tone",
+  "domain": "copywriting",
+  "det_score": null,
+  "judge": {
+    "messages": [
+      {"role": "user", "content": "Rubric: a 2-sentence product blurb for a homelab NAS backup tool; must mention 'encrypted' and 'offsite'; friendly tone; max 60 words.\n\nCandidate output: 'Keep your family photos safe with NightVault — encrypted backups that mirror offsite automatically, so a fried drive never means a bad day. Set it up in ten minutes and forget about it until you need it.'\n\nGrade 1-5 per the rubric."}
+    ]
+  }
+}

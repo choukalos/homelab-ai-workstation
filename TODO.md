@@ -20,7 +20,7 @@ in one window:** pair A = Qwen3.8-27B QUASAR pack vs recorded 27B baselines
 `/home/chuck/workspace/basalt-eval/basalt`.
 
 - [x] Phase A (no downtime) — **DONE 2026-12-19**: v0.9.0 archive + `uv sync` + cuBLAS 13.2.2 (sudo-free, `cuda-libs/` + `LD_LIBRARY_PATH`) + 21.1 GB Qwen3.8 pack + config (GPU 0, 256K ctx, kv int8, port 8001) + `config check` exit 0. Launch: `/home/chuck/data/models/basalt/start-basalt.sh` (Phase B only — daily must be stopped)
-- [ ] Qwen4-35B-A3B-NVFP4 pack download (started 2026-12-19; MXFP8 variant left undownloaded — quant-fairer option only)
+- [x] Qwen4-35B-A3B-NVFP4 pack downloaded 2026-12-19 (33 GB; MXFP8 variant left undownloaded — quant-fairer option only)
 - [ ] Phase B (downtime window): stop daily → pair A then pair B → PP@16K + decode c=1 + TTFT + concurrency ladder (1/4/5) per pair → restore daily
 - [ ] Decision: adopt (at least for Exp 13/14) or keep vLLM; quant caveat applies to quality only
 
@@ -73,8 +73,15 @@ auto-graders + deferred LLM-judge; headline = tasks-correct-per-minute at
 per-model concurrency ladder; keeps existing perf/sizing metrics (PP/gen,
 slots × ctx). Quick tier ~15 min, full tier ~30–45 min, unattended.
 
-- [ ] Author 12-task suite + deterministic graders (dev-ops tasks first)
-- [ ] Harness script + judge rubrics + reference-model anchor
+- [x] Judge profile + batch scorer — DONE 2026-12-19: `models/profiles/judge.yaml`
+      (pointer: judge = current daily on :8000, follows promotions),
+      `scripts/workbench_score.py` (batch-scores ALL collected runs in one pass,
+      resumable, judge-fingerprint stamped, leaderboard.jsonl on full coverage),
+      `model-manager judge show|score`. Verified end-to-end vs live Qwen4 daily
+      (fixture run scored 5/5; reasoning-token budget fix included).
+- [ ] Author 12-task suite + deterministic graders + collector (dev-ops tasks first;
+      collector bakes judge prompts into transcripts per the scorer contract)
+- [ ] Reference-model anchor + judge-change re-grade automation
 
 ### Backup chain: Lego → Athena + Lego data cleanup (2026-09-27)
 

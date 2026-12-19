@@ -60,6 +60,33 @@ the ladder is reported, not normalized away.
 
 ## Judge strategy (no matrix-coder dependency at test time)
 
+**IMPLEMENTED 2026-12-19** (below is the agreed policy; the machinery is live):
+
+- **Judge profile:** `models/profiles/judge.yaml` — a *pointer* profile (never
+  launched, in no MODE_PROFILES). The judge = whatever the daily endpoint
+  (port 8000) serves at score time, so it automatically follows daily-model
+  promotions. Currently: Qwen4-35B-A3B FP8 (root `/data/models/qwen4-35b-a3b-fp8`).
+- **Commands:** `model-manager judge` (show resolved judge + fingerprint) and
+  `model-manager judge score [RUN_DIR...] [--dry-run|--force|--workers N]`
+  → `scripts/workbench_score.py`.
+- **Batch scoring (the capability):** collect runs from MULTIPLE experiments
+  first, then switch to the judge ONCE and score all of them in one pass.
+  Scans `data/benchmarks/workbench/collected/<candidate>/<run>/` for
+  `manifest.json` + `transcripts/<task>.json`; the collector bakes the judge
+  prompt (rubric + candidate output) into each transcript, so the scorer is
+  suite-agnostic. Resumable (per-task `scores/<task>.json`, skipped unless
+  `--force`); appends leaderboard rows to
+  `data/benchmarks/workbench/leaderboard.jsonl` only when a run has full
+  domain coverage (weights devops .25 / coding .30 / copy .20 / planning .25).
+- **Reasoning-judge caveat (found 2026-12-19):** the Qwen4 daily spends 300+
+  reasoning tokens before answering — scorer uses max_tokens 4096 and falls
+  back to `reasoning_content`. Keep an eye on this if the judge changes.
+- **Smoke fixture:** `collected/fixture-candidate/20261219_test/` (verified
+  end-to-end against the live daily: score 5/5, fingerprint stamped,
+  re-run skips, partial-coverage guard holds). Reusable for scorer regression.
+
+Policy (unchanged):
+
 - **Collect ≠ grade.** The GPU-bound run only records transcripts (deterministic
   graders run instantly, no LLM). LLM judging of copy/planning happens
   afterwards, offline, whenever matrix-coder is available again. Testing a new
@@ -84,8 +111,11 @@ the ladder is reported, not normalized away.
 
 ## Open items
 
+- [x] Judge profile + batch scorer (`models/profiles/judge.yaml`,
+      `scripts/workbench_score.py`, `model-manager judge`) — 2026-12-19
 - [ ] Author the 12-task suite + deterministic graders (dev-ops tool-chain
-      tasks first — highest value)
+      tasks first — highest value); collector writes the manifest/transcript
+      contract the scorer already consumes
 - [ ] Harness script (extend benchmark.sh or new sibling — decide)
 - [ ] LLM-judge rubrics for copy + planning (matrix-coder as judge)
 - [ ] Reference-model anchor for judge recalibration

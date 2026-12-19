@@ -1,0 +1,10 @@
+{
+  "candidate": "fixture-candidate",
+  "suite_version": "v0-fixture",
+  "engine": "fixture",
+  "collected_at": "2026-12-19T15:30:00Z",
+  "tasks": {
+    "copy_tone": {"domain": "copywriting", "judge": true},
+    "devops_smoke": {"domain": "devops", "judge": false, "det_score": 1.0}
+  }
+}

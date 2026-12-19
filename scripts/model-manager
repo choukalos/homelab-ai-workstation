@@ -22,6 +22,8 @@
 #   gpu1 <status|swap <T>>   — GPU 1 tenants: status, or explicit media ⇄ copywriter swap
 #   preflight <MODE>          — Run preflight checks without switching
 #   benchmark <PROFILE>       — Run benchmark harness against a profile
+#   judge <show|score>        — Workbench judge (= current daily); batch-score
+#                              collected runs (scripts/workbench_score.py)
 #   experiment start <MODEL>  — Start a candidate model on port 8000
 #   experiment start --mtp <M> — Start candidate with Multi-Token Prediction
 #
@@ -1552,6 +1554,43 @@ cmd_benchmark() {
     bash "$SCRIPTS_DIR/benchmark.sh" "${args[@]}"
 }
 
+# cmd_judge — workbench benchmark judge (pointer profile, models/profiles/judge.yaml).
+# The judge is the CURRENT DAILY on port 8000, resolved at score time. Batch
+# scoring grades every collected run in one pass (scripts/workbench_score.py);
+# collection and grading are decoupled so candidate models never need to be
+# online for judging (benchmark_todo.md).
+cmd_judge() {
+    local sub="${1:-show}"
+    shift || true
+    case "$sub" in
+        show)
+            section "Judge (pointer profile: models/profiles/judge.yaml)"
+            local endpoint="http://localhost:8000/v1"
+            local models
+            models=$(curl -sf --max-time 5 "$endpoint/models" 2>/dev/null | python3 -c "
+import sys, json
+try:
+    d = json.load(sys.stdin)['data']
+    print(f\"{d[0]['id']}  root={d[0].get('root','?')}\" if d else 'none')
+except Exception:
+    print('unreachable')
+" 2>/dev/null)
+            echo -e "    Endpoint: $endpoint"
+            echo -e "    Serving:  $models"
+            echo -e "    Scorer:   scripts/workbench_score.py (model-manager judge score)"
+            echo -e "    Rule:     judge = current daily; fingerprint stamped per scoring run"
+            ;;
+        score)
+            python3 "$SCRIPTS_DIR/workbench_score.py" "$@"
+            ;;
+        *)
+            echo -e "  ${RED}Unknown judge subcommand: $sub${NC}"
+            echo -e "  Valid: show | score [RUN_DIR...] [--dry-run|--force|--workers N|--endpoint URL]"
+            return 2
+            ;;
+    esac
+}
+
 cmd_experiment_start() {
     if [[ $# -lt 1 ]]; then
         echo -e "  ${RED}Usage: model-manager experiment start [--mtp] <MODEL_PATH> [args...]${NC}"
@@ -2160,6 +2199,9 @@ case "$CMD" in
         ;;
     benchmark)
         cmd_benchmark "$@"
+        ;;
+    judge)
+        cmd_judge "$@"
         ;;
     experiment)
         if [[ $# -lt 1 ]]; then

@@ -1,0 +1,39 @@
+# judge — Workbench benchmark judge (VIRTUAL profile — never launched)
+# Status: ACTIVE (pointer)
+#
+# The judge is not a service we start: it is whatever the DAILY endpoint
+# (http://localhost:8000/v1) serves at score time. Because the daily compose
+# is the active mode, the judge automatically follows daily-model promotions
+# (e.g. Qwen4-35B-A3B FP8 since the 2026-12-05 user swap, commit fcc9fd0).
+#
+# Scoring is decoupled from collection (benchmark_todo.md): GPU runs only
+# record transcripts; `scripts/workbench_score.py` (or `model-manager judge
+# score`) batches judge calls across ALL collected runs in one pass, once,
+# whenever a judge-capable model is free. Every scored artifact is stamped
+# with the resolved judge fingerprint (served id + model root), so a judge
+# generation change triggers a re-grade of stored transcripts — never a
+# GPU re-run.
+#
+# NOT in any MODE_PROFILES mapping — do not add. `profile validate` will
+# WARN on the missing launch block; that is expected for a pointer profile.
+
+name: judge
+alias: judge
+backend: pointer
+status: active
+
+model:
+  path: resolved-at-score-time   # current daily on port 8000
+  note: judge = the daily model; fingerprint stamped per scoring run
+
+resolve:
+  endpoint: http://localhost:8000/v1
+  method: GET /models            # served id + root path = judge fingerprint
+  scorer: scripts/workbench_score.py
+  command: model-manager judge score [--dry-run] [RUN_DIR...]
+
+compatible_modes:
+  - daily
+  - legacy-daily
+  - qwen-coder
+  - llms

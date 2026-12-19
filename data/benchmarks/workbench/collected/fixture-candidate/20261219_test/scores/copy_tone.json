@@ -1,0 +1,14 @@
+{
+  "task": "copy_tone",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "/data/models/qwen4-35b-a3b-fp8",
+    "fingerprint": "e1672ca40d46df39",
+    "resolved_at": "2026-12-19T15:19:06Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "Meets every requirement: exactly two sentences, 36 words (under the 60-word cap), includes both 'encrypted' and 'offsite', and maintains a warm, friendly tone suited to a homelab NAS backup tool; the only minor quibble is the slightly awkward 'mirror offsite' phrasing.",
+  "scored_at": "2026-12-19T15:19:08Z"
+}
