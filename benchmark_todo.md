@@ -126,19 +126,83 @@ Policy (unchanged):
       (Basalt :8001); `--candidate` names the workbench run; old manual quality
       files behind `--category quality-legacy`. Verified end-to-end against the
       stub endpoint (variant/candidate/workbench fields in summary + report).
-- [ ] Stale metadata: `models/profiles/matrix-coder.yaml` still describes the
-      unsloth 27B, but the live daily is Qwen4-35B-A3B FP8 (2026-12-05 swap)
-      — profile should be updated or a note added (endpoint resolution is
-      live-queried, so the wrapper works regardless)
+- [x] Stale metadata: `models/profiles/matrix-coder.yaml` still described the
+      unsloth 27B, but the live daily was Qwen4-35B-A3B FP8 (2026-12-05 swap)
+      — RESOLVED 2026-12-19: qwen4 demoted at 19:21 (ungated daily, Chuck's
+      rule: no promotion without a benchmark run), 27B NVFP4 restored;
+      profile + compose headers now match the live daily.
 - [x] LLM-judge rubrics for copy + planning — baked into suite v1 task specs
-- [ ] Reference-model anchor for judge recalibration (anchor = qwen38-27b's
-      stored quick-run transcripts; re-grade on judge change)
+- [ ] Reference-model anchor for judge recalibration — **anchor invalidated
+      2026-12-19**: the stored "qwen38-27b" quick-run transcripts
+      (20261219T154027Z) were collected PRE-DEMOTION against the qwen4 daily
+      (served under the name qwen38-27b) and now live under
+      `collected/qwen4-35b-a3b-fp8/`. A genuine qwen38 anchor run is needed.
 - [ ] Decide quick-tier pass/fail thresholds
-- [ ] Full-tier (12-task) first run — schedule alongside an Experiment 15 window
+- [x] Full-tier (12-task) first run — DONE 2026-12-19 (pre-demotion qwen4
+      full run 20261219T191947Z, composite 78.5, judge fp 533ba79c). A
+      qwen38 full-tier run is still open alongside the Experiment 15 window.
 
 ---
 
+## Label-fix incident + integrity patches (2026-12-19 evening)
+
+**Incident:** the qwen4 daily (2026-12-05..19) was served on :8000 **under the
+name `qwen38-27b`** (LiteLLM compat, old compose header). The collector's
+`--model` default was `qwen38-27b` and `benchmark.sh` never passed one, so
+`engine.model` in manifests recorded the served NAME, not the weights. Result:
+the 15:40 quick run (and its leaderboard row) was qwen4 data mislabeled as
+qwen38-27b. The 19:19 full run was correctly labeled qwen4 (its `--candidate`
+was explicit).
+
+**Fixes landed (same evening):**
+- Labels: `collected/qwen38-27b/20261219T154027Z` →
+  `collected/qwen4-35b-a3b-fp8/20261219T154027Z` (+ manifest candidate);
+  leaderboard row re-stamped to candidate qwen4-35b-a3b-fp8 (kept the original
+  15:41 row — its judge fp e1672ca4 is the honest qwen4-judge stamp, confirmed
+  by the score files' `model_root: /data/models/qwen4-35b-a3b-fp8`).
+- `collector.py`: probes `{endpoint}/models` when `--model` is absent (default
+  is now a fallback, not a label) and records **`engine.model_root`** (weights
+  identity) in the manifest — trust model_root for attribution, not the id.
+- `benchmark.sh`: parses `launch.port` from the profile (experiments hit their
+  own port — 8128 for qwen4 — instead of hardcoded 8000), passes the probed
+  `--model` to the collector, and the vLLM model-id one-liner no longer reads
+  stdin twice (it always crashed → MODEL_ID was always "unknown").
+- `workbench_score.py`: leaderboard is append-only with **one row per
+  (candidate, run)** (dedupe), and the row's judge stamp comes from the score
+  files (the judge that actually produced the scores), not the current judge.
+
+**Leaderboard state (2026-12-19):**
+- qwen4-35b-a3b-fp8 quick 88.8 (judge fp e1672ca4 = qwen4 judge)
+- qwen4-35b-a3b-fp8 full 78.5 (judge fp 533ba79c = qwen38 judge; devops 0.79
+  dragged by devops_service_chain=0.0, copywriting 0.5, planning 0.75,
+  coding 1.0)
+- **qwen38-27b has NO workbench run yet** — the restored daily needs a
+  baseline quick + full run (this is also the judge-recalibration anchor).
+- Cross-judge caveat: the two qwen4 rows were judged by different judges
+  (stamped, so comparable-with-care only); re-grade the anchor run on judge
+  change per the policy above.
+
+**Suite v1.1 (2026-12-20):** `devops_service_chain` was under-specified in
+v1 — the only config path (`/etc/nginx/sites-enabled/app.conf`) was
+undiscoverable (no ls tool, `fs_read` miss says only "no such file", logs
+never named it), so the task required blind filename guessing. Both
+qwen38-27b (daily baseline run 20261220T035025Z) and qwen4-35b-a3b-fp8
+(19:19 run) failed it the identical way: correct diagnosis, then 6+ rounds
+of path guessing, "no final answer within 10 tool rounds". Fix: the
+nginx-proxy log line now includes `[vhost conf: <path>]` (realistic
+affordance); `SUITE_VERSION` bumped v1 → v1.1 (scores comparable within a
+suite_version only). Verified: single-task re-run on the daily completes
+the full diagnose→fix→restart→verify chain, det 0.98, 7 requests. The
+v1 daily baseline (20261220T035025Z) carries the contaminated 0.0 — a
+v1.1 full re-run is the clean anchor.
+
 ## Candidate models parked on this benchmark (Experiment 13 / 14)
+
+**Listing placeholders added 2026-12-20:** `models/profiles/experiment-muse-glimmer-30b-nvfp4.yaml`
++ `experiment-mistral5-nemochonk-95b-mxfp4.yaml` (status: parked, NO COMPOSE —
+`experiment list` shows them, `experiment start --profile` refuses them until
+the compose lands). The Q8 GGUF experiment (12) was retired the same day —
+the FP8 variant is the only Qwen4 experiment.
 
 Phase 0 engine-support research done 2026-12-19 (see EXPERIMENTS_RESULTS.md
 Experiment 13 draft):
@@ -176,3 +240,31 @@ checkpoint (59.2 GB pack, expert tiering VRAM→peer-GPU→RAM up to 3 peer card
 model set. Revised plan: **Basalt first** as the trial engine; vLLM/llama.cpp
 paths remain the fallback once upstream support settles. Validate Basalt on a
 known model first — **Experiment 15** (EXPERIMENTS_RESULTS.md).
+
+**QUEUED 2026-12-20:** `experiment-basalt-qwen38-27b` +
+`experiment-basalt-qwen4-35b` profiles (queued placeholders with runbooks —
+native engine, port 8001, both packs on disk, `basalt doctor` green with
+both GPUs SM 12.0; EXPERIMENTS_RESULTS.md Experiment 15, Phase B pending a
+downtime window). The Glimmer + NemoChonk parked profiles point at
+Experiment 15 as the trial engine. Repo README (fetched 2026-12-20)
+confirms official packs for all four targets: Qwen3.8-27B, Qwen4-35B-A3B,
+Mistral 5 Nano, Muse Glimmer 1.5.
+
+**Tooling cleanup 2026-12-20 (post-window):** Basalt configs + start script
++ pack registry checked into the repo under `basalt/` (git is source of
+truth); `model-manager basalt status|prepare|start|stop` now owns the
+downtime window (GATE-enforced — the 04:32 mislabel failure mode is
+impossible through it); `experiment start/switch --profile` dispatches on
+`backend: basalt`. Protocol correction: experiments run ONLY on the RTX
+PRO 5000 72 GB card (daily stopped, card dedicated) — no peer-GPU usage;
+MoE experts tier VRAM → host RAM → SSD. Glimmer pack downloaded +
+size-verified; its config checked in. Pair B is now:
+`model-manager basalt start experiment-basalt-qwen4-35b`.
+
+**First Phase B window 2026-12-20 (04:28–04:33Z):** pair A (27B) done —
+workbench full 12/12 in **31 s** (vs ~10–14 min for the vLLM daily); pair B
+mislabeled (config swap skipped — the second run served 27B again; caught by
+the manifest's `engine.model`, moved to `basalt-qwen38-27b/`). model-manager
+gaps fixed: :8001 native-basalt probe in `status` + idempotent vLLM start.
+Pair B (Qwen4 pack) + perf shapes still pending — see EXPERIMENTS_RESULTS.md
+Experiment 15 ("Phase B, first window").

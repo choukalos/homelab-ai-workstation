@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "/home/chuck/data/models/basalt/models/Qwen4-35B-A3B-NVFP4.basalt",
+      "alias": "qwen4",
+      "gpu": "0",
+      "max-context": 262144,
+      "kv": "int8"
+    }
+  ],
+  "server": { "host": "127.0.0.1", "port": 8001 }
+}

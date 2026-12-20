@@ -1,0 +1,63 @@
+# experiment-basalt-qwen4-35b — Basalt engine + Qwen4-35B-A3B (Experiment 15, pair B)
+# Status: PAIR B PENDING — config + tooling ready (2026-12-20): config checked
+# in at basalt/configs/qwen4-35b.json, model-manager basalt flow live. Needs a
+# downtime window.
+#
+# Basalt is a native binary (NOT docker-compose). Start/stop via
+# model-manager (see basalt/README.md):
+#   model-manager basalt prepare experiment-basalt-qwen4-35b   (no downtime)
+#   model-manager basalt start experiment-basalt-qwen4-35b     (downtime window)
+#   model-manager basalt stop                                   (restore daily)
+# `experiment start --profile` dispatches to the same flow (backend: basalt).
+# Full record: EXPERIMENTS_RESULTS.md (Experiment 15).
+#
+# Protocol: GPU 0 (RTX PRO 5000 72 GB) ONLY — daily stopped for the window;
+# no peer-GPU usage. MoE experts tier VRAM -> host RAM (-> SSD).
+#
+# Engine facts (verified 2026-12-19/20):
+#   - Pack ON DISK: models/Qwen4-35B-A3B-NVFP4.basalt (34.4 GB, complete)
+#     from HF jesdga/Qwen4-35B-A3B-Basalt (official author pack)
+#   - Repo model table (fetched 2026-12-20): Qwen4-35B-A3B = 1M ctx,
+#     DFlash-2 + MTP drafters, images yes, STQ community packs available
+#   - Config: basalt/configs/qwen4-35b.json (git-managed; GPU 0, ctx 262144,
+#     kv int8, port 8001, alias qwen4)
+#
+# A/B reference: the qwen4-35b-a3b-fp8 experiment (vLLM, the former daily
+# 2026-12-05..19; workbench quick 88.8 / full 78.5 on suite v1/v1.1).
+# Quant caveat: Basalt NVFP4 pack vs vLLM FP8 daily weights — perf A/B valid,
+# quality deltas confounded; quality judgment needs the workbench suite.
+
+name: experiment-basalt-qwen4-35b
+alias: matrix-coder
+backend: basalt          # native binary — model-manager basalt flow
+status: queued
+
+model:
+  path: /home/chuck/data/models/basalt/models/Qwen4-35B-A3B-NVFP4.basalt
+  quantization: NVFP4 (QAT-trained) — Basalt pack; KV int8 default (nvfp4 variant to try)
+  expected_vram: ~34.4 GiB pack; MoE experts tier to host RAM (no peer GPU — protocol)
+  context: "1M native (config: start at 262144 to match the vLLM experiment)"
+  parameters: 35B MoE (3B active)
+
+launch:
+  container: none        # native engine — no container
+  compose: "(none — native engine)"
+  basalt_config: basalt/configs/qwen4-35b.json
+  port: 8001
+
+health:
+  endpoint: http://localhost:8001/v1/models
+  expected_model_name: qwen4
+
+compatible_modes:
+  - experiment
+
+runbook:  # Phase B — model-manager owns the window now
+  - "1. model-manager basalt start experiment-basalt-qwen4-35b   (stops daily + media/comfyui + ollama, launches :8001, enforces the GATE)"
+  - "2. ./scripts/benchmark.sh --endpoint http://localhost:8001/v1 --candidate basalt-qwen4-35b --wb-tier full --variant basalt-q4"
+  - "3. model-manager basalt stop   (kills basalt, restores the daily, clears state)"
+
+notes:
+  - "GATE incident (2026-12-20): a run labeled basalt-qwen4-35b actually served 27B because the config swap was skipped — model-manager basalt start now enforces the served-model check before any benchmark"
+  - "vLLM comparison: run experiment-qwen4-35b-fp8 (port 8128) in the same or an adjacent window; workbench scores are judge-stamped, comparable within judge generation"
+  - "Quant-fairer variant if quality comparison ever matters: jesdga/Qwen4-35B-A3B-Basalt also ships Qwen4-35B-A3B-MXFP8.basalt (not downloaded)"

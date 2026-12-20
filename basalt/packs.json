@@ -1,0 +1,40 @@
+{
+  "_comment": "Basalt pack registry. Packs are host-side (too big for git) at /home/chuck/data/models/basalt/models/. Download with: hf download <hf_repo> <file> --local-dir /home/chuck/data/models/basalt/models. Update status as packs land. Verified via HF API 2026-12-20.",
+  "packs": {
+    "qwen38-27b": {
+      "hf_repo": "jesdga/Qwen3.8-27B-Basalt",
+      "file": "Qwen3.8-27B-QUASAR-NVFP4.basalt",
+      "local": "/home/chuck/data/models/basalt/models/Qwen3.8-27B-QUASAR-NVFP4.basalt",
+      "size_bytes": 21149505930,
+      "config": "basalt/configs/qwen38-27b.json",
+      "status": "on-disk (hf-verified 2026-12-19)"
+    },
+    "qwen4-35b": {
+      "hf_repo": "jesdga/Qwen4-35B-A3B-Basalt",
+      "file": "Qwen4-35B-A3B-NVFP4.basalt",
+      "local": "/home/chuck/data/models/basalt/models/Qwen4-35B-A3B-NVFP4.basalt",
+      "size_bytes": 34400000000,
+      "config": "basalt/configs/qwen4-35b.json",
+      "status": "on-disk (complete 2026-12-19 15:18)",
+      "note": "Quant-fairer variant Qwen4-35B-A3B-MXFP8.basalt exists in the same repo (not downloaded)"
+    },
+    "muse-glimmer-30b": {
+      "hf_repo": "jesdga/Muse-Glimmer-1.5-Basalt",
+      "file": "Muse-Glimmer-1.5-30B-NVFP4.basalt",
+      "local": "/home/chuck/data/models/basalt/models/Muse-Glimmer-1.5-30B-NVFP4.basalt",
+      "size_bytes": 19307681408,
+      "config": "basalt/configs/muse-glimmer-30b.json",
+      "status": "on-disk (complete 2026-12-20, size-verified vs HF API)"
+    },
+    "nemochonk-95b": {
+      "hf_repo": "rapidraid/NemoChonk-Nano-95B-A7B-MXFP4-Basalt",
+      "file": "NemoChonk-Nano-95B-A7B-MXFP4-MTP-VISION-V2.basalt",
+      "local": "/home/chuck/data/models/basalt/models/NemoChonk-Nano-95B-A7B-MXFP4-MTP-VISION-V2.basalt",
+      "size_bytes": null,
+      "extras": ["expert-profile.json", "nemochonk-72x512.prof"],
+      "config": null,
+      "status": "not downloaded",
+      "note": "95B MoE on the single 72 GB card: experts tier VRAM -> host RAM (-> SSD). Config pending — inspect expert-profile.json from the pack repo before authoring basalt/configs/nemochonk-95b.json. No peer-GPU usage (protocol)."
+    }
+  }
+}

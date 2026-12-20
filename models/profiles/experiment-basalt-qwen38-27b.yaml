@@ -1,0 +1,63 @@
+# experiment-basalt-qwen38-27b — Basalt engine + Qwen3.8-27B (Experiment 15, pair A)
+# Status: PAIR A DONE 2026-12-20 (workbench full 12/12 in 31 s; perf shapes
+# recorded). Managed by model-manager basalt (see basalt/README.md).
+#
+# Basalt (github.com/jesdga95/basalt, v0.9.0) is a native binary — NOT a
+# docker-compose service. Start/stop via model-manager:
+#   model-manager basalt prepare experiment-basalt-qwen38-27b   (no downtime)
+#   model-manager basalt start experiment-basalt-qwen38-27b     (downtime window)
+#   model-manager basalt stop                                    (restore daily)
+# `experiment start --profile` dispatches to the same flow (backend: basalt).
+# Full experiment record: EXPERIMENTS_RESULTS.md (Exp 15).
+#
+# Protocol: GPU 0 (RTX PRO 5000 72 GB) ONLY — daily stopped for the window;
+# no peer-GPU usage. MoE experts tier VRAM -> host RAM (-> SSD).
+#
+# Engine facts (verified 2026-12-19/20):
+#   - v0.9.0 release archive: /home/chuck/data/models/basalt/basalt-v0.9.0-linux-x64/
+#   - `basalt doctor` green: driver 595.112.07 (CUDA 13.2), GPUs SM 12.0
+#   - cuBLAS 13 scoped to basalt via LD_LIBRARY_PATH (basalt/cuda-libs) —
+#     NOT a system CUDA change; vLLM containers bundle their own runtime
+#   - Pack ON DISK: models/Qwen3.8-27B-QUASAR-NVFP4.basalt (21.1 GB, hf-verified)
+#   - Config: basalt/configs/qwen38-27b.json (git-managed; GPU 0, ctx 262144,
+#     kv int8, port 8001, alias qwen38-27b)
+#   - OpenAI + Anthropic APIs; drafter DFlash-2 on by default; 262K ctx
+#
+# A/B reference: recorded vLLM 27B baselines 123.95 / 136.7 tok/s decode
+# (Phase-4 config, MTP incl.). Quant caveat: QUASAR-NVFP4 pack vs unsloth
+# NVFP4 daily weights — perf A/B valid, quality needs the workbench suite.
+
+name: experiment-basalt-qwen38-27b
+alias: matrix-coder
+backend: basalt          # native binary — model-manager basalt flow
+status: queued
+
+model:
+  path: /home/chuck/data/models/basalt/models/Qwen3.8-27B-QUASAR-NVFP4.basalt
+  quantization: QUASAR-NVFP4 (FP8 head) — Basalt pack
+  expected_vram: ~21.1 GiB pack on 72 GB card -> many slots
+  context: 262144 (config matches daily)
+  parameters: 27B
+
+launch:
+  container: none        # native engine — no container
+  compose: "(none — native engine)"
+  basalt_config: basalt/configs/qwen38-27b.json
+  port: 8001
+
+health:
+  endpoint: http://localhost:8001/v1/models
+  expected_model_name: qwen38-27b
+
+compatible_modes:
+  - experiment
+
+runbook:  # Phase B — model-manager owns the window now
+  - "1. model-manager basalt start experiment-basalt-qwen38-27b   (stops daily + media/comfyui + ollama, launches :8001, enforces the GATE)"
+  - "2. ./scripts/benchmark.sh --endpoint http://localhost:8001/v1 --candidate basalt-qwen38-27b --wb-tier full --variant basalt-27b"
+  - "3. model-manager basalt stop   (kills basalt, restores the daily, clears state)"
+
+notes:
+  - "Measurement shapes: PP tok/s @16K, greedy decode c=1 (MTP on/off), TTFT, concurrency ladder 1/4/5+ — same as benchmark.sh perf categories"
+  - "Decision rule: adopt iff decode/prefill materially beats vLLM baselines AND workbench quick shows no quality regression (EXPERIMENTS_RESULTS.md Exp 15)"
+  - "GATE incident (2026-12-20): pair B ran 27B because the config swap was skipped — model-manager basalt start now enforces the served-model check before any benchmark"

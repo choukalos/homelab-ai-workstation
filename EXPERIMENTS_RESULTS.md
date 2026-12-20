@@ -18,11 +18,15 @@ drafting, 1M ctx verified). If its claims hold on our hardware, it changes the
 serving picture for everything in the queue. Validate on a model we already
 have deep vLLM baselines for before trusting it with new ones.
 
-⚠️ **Note (2026-12-19):** the *live* daily container (`qwen38`) is actually
-serving `/data/models/qwen4-35b-a3b-fp8` under the legacy alias `qwen38-27b`
+⚠️ **Note (2026-12-19):** the *live* daily container (`qwen38`) was serving
+`/data/models/qwen4-35b-a3b-fp8` under the legacy alias `qwen38-27b`
 (Qwen4-35B-A3B FP8 — user swap 2026-12-05, commit `fcc9fd0`; 27B NVFP4
-rollback config preserved in `compose/legacy/`). The experiment therefore
-covers **two A/B pairs in one window**:
+rollback config preserved in `compose/legacy/`). **Addendum (2026-12-19
+19:21):** the qwen4 daily was demoted the same day (ungated — no benchmark
+run) and 27B NVFP4 restored as daily. Pair A is now the decision-relevant
+A/B vs the *current* daily; pair B is the engine check for the qwen4
+experiment (`experiment-qwen4-35b-fp8`). The experiment therefore covers
+**two A/B pairs in one window**:
 
 | Pair | Basalt pack | vLLM reference | Purpose |
 |---|---|---|---|
@@ -61,7 +65,8 @@ Launch (Phase B only, daily stopped): `/home/chuck/data/models/basalt/start-basa
 
 ### Phase B — A/B window (~1–2 h downtime)
 
-1. Stop the daily (`scripts/model-manager`).
+1. Stop the daily: `docker stop qwen38` (model-manager cannot manage the
+   native basalt process; `mode switch` would start a different model).
 2. **Pair A:** start Basalt with the Qwen3.8-27B pack (`start-basalt.sh`);
    record startup VRAM; run the measurements below; stop.
    **Pair B:** swap the config's `model` to the Qwen4 NVFP4 pack; restart;
@@ -74,6 +79,68 @@ Launch (Phase B only, daily stopped): `/home/chuck/data/models/basalt/start-basa
    - Optional: workbench quick-tier suite once `benchmark_todo.md` tasks exist.
 4. Restore the daily; verify health.
 
+#### Phase B, first window — 2026-12-20 04:28–04:33Z (partial)
+
+- **Pair A done:** `basalt-qwen38-27b/20261220T042845Z` — workbench full, 12/12
+  tasks, **31 s total** (~267 tok/task at ~310 tokens each; daily does the
+  suite in ~10–14 min). Deterministic scores: 7× 1.0, service_chain 0.9821,
+  copy/plan tasks pending judge. Promising speed signal — full perf shapes
+  (PP @16K, decode c=1, TTFT, concurrency ladder) still to run.
+- **Pair B mislabeled (caught by the manifest):** a second run started
+  04:32:49Z as `basalt-qwen4-35b` **served the 27B pack again** — the config
+  swap was never done (`basalt_config.json` still pointed at the 27B pack;
+  both manifests record `engine.model = "Qwen3.8-27B QUASAR NVFP4"`). The
+  run was moved to `basalt-qwen38-27b/20261220T043249Z` (legitimate repeat —
+  outputs byte-identical, temp 0). **Pair B (Qwen4 pack) is still pending.**
+- **model-manager gaps found + fixed (2026-12-20):** (1) native Basalt is
+  invisible to model-manager — `status` now probes :8001 and reports it;
+  (2) after a manual stop/start window the state was stuck at `unknown` and
+  `mode switch --yes daily` aborted on the port-8000 guard — the vLLM start
+  phase is now idempotent (skips start when qwen38 already serves the
+  expected model). Runbooks in the basalt profiles now use `docker
+  stop/start qwen38` (not mode switch) and a mandatory `curl :8001/v1/models`
+  GATE before each benchmark to prove the served pack matches the candidate.
+
+#### Tooling + process cleanup — 2026-12-20 (post-window)
+
+- **Configs + tooling checked into the repo** under `basalt/` (protocol:
+  git is the source of truth for anything operational that fits): `configs/`
+  (one v2 config per candidate, absolute pack paths, GPU 0, ctx 262144,
+  kv int8, port 8001, alias = the profile's expected_model_name),
+  `start-basalt.sh` (the only start path), `packs.json` (pack registry: HF
+  repo, filename, local path, size, status), `README.md` (protocol +
+  commands + cuBLAS note). Host-side (too big for git): engine archive,
+  `cuda-libs/`, packs. Old live configs at
+  `/home/chuck/data/models/basalt/basalt_config*.json` retired (superseded by
+  the repo configs).
+- **model-manager now owns Basalt experiments** (compose OR basalt — the
+  `backend:` field dispatches): `basalt status | prepare <P> | start <P>
+  [--yes] | stop [--yes]`. `prepare` = no-downtime verification (pack on
+  disk, config present, `basalt config check` green, state recorded). `start`
+  = the full window: stops daily + media/comfyui + ollama (card dedicated to
+  the experiment), launches :8001, waits, and **enforces the GATE** (served
+  model must match the profile's expected name — the 04:32 mislabel failure
+  mode is now impossible through model-manager). `stop` kills Basalt,
+  restores the daily, clears state. `experiment start/switch --profile` and
+  `mode rollback` dispatch/tear down Basalt correctly; `profile validate`
+  has a basalt branch (pack + config checks).
+- **Protocol correction (Chuck, 2026-12-20):** experiments run **only on the
+  RTX PRO 5000 72 GB card** (GPU 0) — the daily is stopped and the card is
+  dedicated to the experiment. **No peer-GPU usage** (the earlier
+  "peer-GPU config for the 95B" plan for NemoChonk is withdrawn); MoE
+  models outgrowing VRAM use Basalt expert tiering **VRAM → host RAM → SSD**
+  if the engine supports it. NemoChonk stays a single-card problem.
+- **Glimmer pack downloaded + verified 2026-12-20** (19,307,681,408 bytes =
+  HF API size); `basalt/configs/muse-glimmer-30b.json` checked in and
+  `basalt config check` green. Exp 13 is unblocked except the Exp 15 engine
+  validation gate.
+- **cuBLAS 13 clarification:** the `cuda-libs/` extraction is scoped to the
+  Basalt process only (LD_LIBRARY_PATH in start-basalt.sh) — NOT a system
+  CUDA update. vLLM containers bundle their own CUDA runtime inside the
+  image and never use host cuBLAS, so there is nothing to "update" there;
+  the host driver (595.112.07, CUDA 13.2 generation) is the only shared
+  piece and is current. See `basalt/README.md` (cuBLAS section).
+
 ### Comparisons & caveats
 
 - vs recorded vLLM 27B baselines (123.95 / 136.7 tok/s decode, Phase-4 config).
@@ -83,6 +150,12 @@ Launch (Phase B only, daily stopped): `/home/chuck/data/models/basalt/start-basa
   any quality judgment needs the workbench suite, not vibes.
 - Engine is young, single-author — this experiment is the local verification
   of the marketing numbers; treat website figures as hypotheses.
+- **Repo verification (README fetched 2026-12-20, github.com/jesdga95/basalt):**
+  the model table confirms official support + HF packs for all four queued
+  targets — Qwen3.8-27B (262K, DFlash-2 drafter), Qwen4-35B-A3B (1M, DFlash-2
+  + MTP, STQ community packs), Mistral 5 Nano (1M, MTP), Muse Glimmer 1.5
+  (1M, DFlash-2). OpenAI + Anthropic APIs; MoE experts tier VRAM → host RAM →
+  peer GPUs; `kv` int8/nvfp4 configurable; per-model `alias` in the config.
 
 ### Decision rule
 
@@ -92,10 +165,16 @@ run shows no quality regression vs expectations. Otherwise log results, keep
 vLLM, revisit at the next release.
 
 - [x] Phase A: archive + doctor + pack download + config (done 2026-12-19 — see above)
-- [ ] Phase B: downtime A/B window — **both pairs** (Qwen3.8-27B + live-daily Qwen4 NVFP4), numbers into `data/benchmarks/`
-- [ ] Qwen4 pack download (started 2026-12-19, `qwen4_pack_download.log`)
+- [x] Qwen4 pack download (complete 2026-12-19 15:18 — `Qwen4-35B-A3B-NVFP4.basalt`, 34.4 GB)
+- [x] Queued as experiments (2026-12-20): `experiment-basalt-qwen38-27b` +
+      `experiment-basalt-qwen4-35b` profiles (queued placeholders with runbooks;
+      native engine, port 8001, both packs on disk). Glimmer + NemoChonk parked
+      profiles point at this experiment as the trial engine.
+- [ ] Phase B: downtime A/B window — **pair A done 2026-12-20** (2× 27B runs,
+      workbench full 12/12 in 31 s); **pair B (Qwen4 pack) still pending** —
+      now a one-liner: `model-manager basalt start experiment-basalt-qwen4-35b`
+      (config checked in + GATE-enforced); perf shapes pending
 - [ ] Decision + EXPERIMENTS_RESULTS verdict
-- [ ] Optional: repeat with `jesdga/Qwen4-35B-A3B-Basalt` vs the *live* daily
 
 ## ⏸️ Experiment 13: Muse-Glimmer-1.5-30B-NVFP4 — PARKED, phase 0 done (2026-12-19)
 
@@ -121,14 +200,21 @@ Phase 0 findings (2026-12-19):
 - **Built-in MTP** (3-token) speculative decoding in the checkpoint; `reasoning_effort` low/high/max; sampling temp 1.0 / top_p 1.0 / min_p 0.005.
 - **Update 2026-12-19:** Basalt v0.9.0 release notes confirm Mistral 5 Nano runs on Basalt — 59.2 GB MXFP4 pack from Mistral's own checkpoint, expert tiering VRAM→peer-GPU→RAM (up to 3 peer cards, `--gpu-mode peer`), 64 concurrent slots, MTP drafting, 1M ctx verified end-to-end. On a 32 GB card ~270/512 experts/layer stay VRAM-resident; our 72+24 GB should hold far more. See Experiment 15 (validate Basalt first).
 
-## ⏳ Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp b13019 (2026-12-05)
+## ❌ Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp b13019 (2026-12-05) — RETIRED 2026-12-20, never run
 
-> Status: **PREPARED 2026-12-05 — NOT YET RUN.** Artifacts in place:
+> **Retired before first run (2026-12-20).** Decision: the FP8 variant
+> (which served as daily 2026-12-05..19) is the ONLY Qwen4 experiment —
+> `experiment-qwen4-35b-fp8`. Artifacts removed: compose + profile +
+> bench script. The 59 GiB Q8_0 weights remain on disk
+> (/home/chuck/data/models/qwen4-35b-a3b-q8_0) pending a deletion decision.
+> Original plan retained below for the record.
+>
+> (Was: **PREPARED 2026-12-05 — NOT YET RUN.** Artifacts were:
 > `compose/experiments/qwen4-35b-q8.yml` + `models/profiles/experiment-qwen4-35b-q8.yaml`
 > + `scripts/qwen4_q8_bench.sh`. Weights downloaded (59 GiB, unsloth Q8_0 GGUF +
 > MTP sidecar), llama.cpp b13019 CUDA binaries + CUDA-runtime bundle on disk,
 > GPU load verified end-to-end (generation + reasoning stream on the 72 GB card).
-> Awaiting a downtime window — the daily vLLM must be stopped for the full card.
+> Awaiting a downtime window — the daily vLLM must be stopped for the full card.)
 
 ### Why Q8 GGUF, not the NVFP4 vLLM path
 

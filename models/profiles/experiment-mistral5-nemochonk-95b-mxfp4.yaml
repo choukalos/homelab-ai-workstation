@@ -1,0 +1,64 @@
+# experiment-mistral5-nemochonk-95b-mxfp4 — Mistral 5 Nano / NemoChonk 95B-A7B
+# (Experiment 14)
+# Status: PARKED 2026-12-19 — phase 0 done.
+#
+# Gating (updated 2026-12-20): SM120 viability is RESOLVED via Basalt —
+# official support for Mistral 5 Nano (v0.9.0 release notes + repo model
+# table, fetched 2026-12-20: 1M ctx, built-in MTP, 59.2 GB MXFP4 pack from
+# Mistral's own checkpoint, expert tiering VRAM -> host RAM, 64 slots).
+# The Mistral-maintained vLLM fork path remains blocked (its matrix lists
+# SM100/SM103/SM90 only; our cards = SM120, unlisted).
+#
+# Protocol (2026-12-20 correction): GPU 0 (RTX PRO 5000 72 GB) ONLY — daily
+# stopped for the window, card dedicated to the experiment. NO peer-GPU usage
+# (the RTX PRO 4000 stays out). The 95B is a single-card problem solved by
+# Basalt expert tiering: VRAM -> host RAM -> SSD if the engine supports it.
+#
+# Remaining: (1) Exp 15 Phase B validation of Basalt on known models,
+# (2) pack download (NOT started — ~58 GB + expert-profile.json +
+# nemochonk-72x512.prof from the pack repo), (3) config authoring:
+# basalt/configs/nemochonk-95b.json is PENDING — inspect the pack repo's
+# expert-profile.json first (it ships the tiering profile), then author +
+# `basalt config check`.
+# Full phase-0 findings: EXPERIMENTS_RESULTS.md (Exp 14).
+#
+# LISTING PLACEHOLDER — `experiment start --profile` takes the basalt flow
+# (backend: basalt) but prepare will gate on the missing pack + config.
+
+name: experiment-mistral5-nemochonk-95b-mxfp4
+alias: matrix-coder
+backend: basalt          # Basalt (SM120-native; vLLM fork path blocked)
+status: parked
+
+model:
+  path: /home/chuck/data/models/basalt/models/NemoChonk-Nano-95B-A7B-MXFP4-MTP-VISION-V2.basalt
+  quantization: MXFP4
+  expected_vram: ~58 GiB on the 72 GB card; MoE experts tier VRAM -> host RAM (-> SSD) — single card, no peer GPU
+  context: 1M (verified on Basalt, smaller-card config)
+  parameters: 95B MoE (7B active)
+
+launch:
+  container: none        # native engine — no container
+  compose: "(none — native engine)"
+  basalt_config: basalt/configs/nemochonk-95b.json   # PENDING — not authored yet
+  port: 8001
+
+health:
+  endpoint: http://localhost:8001/v1/models
+  expected_model_name: nemochonk-95b-mxfp4
+
+compatible_modes:
+  - experiment
+
+runbook:  # once Exp 15 validates Basalt + pack + config land
+  - "1. (pack) hf download rapidraid/NemoChonk-Nano-95B-A7B-MXFP4-Basalt NemoChonk-Nano-95B-A7B-MXFP4-MTP-VISION-V2.basalt expert-profile.json nemochonk-72x512.prof --local-dir /home/chuck/data/models/basalt/models"
+  - "2. (config) author basalt/configs/nemochonk-95b.json from expert-profile.json; basalt config check"
+  - "3. model-manager basalt prepare experiment-mistral5-nemochonk-95b-mxfp4"
+  - "4. model-manager basalt start experiment-mistral5-nemochonk-95b-mxfp4   (downtime window + GATE)"
+  - "5. ./scripts/benchmark.sh --endpoint http://localhost:8001/v1 --candidate basalt-nemochonk --wb-tier full --variant basalt-nemochonk"
+  - "6. model-manager basalt stop"
+
+notes:
+  - "PARKED: no pack on disk yet, config pending (expert-tiering design)"
+  - "Sampling: temp 1.0 / top_p 1.0 / min_p 0.005; built-in 3-token MTP in the checkpoint"
+  - "Basalt packs: rapidraid/NemoChonk-Nano-95B-A7B-MXFP4-Basalt (35.7k downloads) + samurai-hps/NemoChonk-Nano-95B-A7B-Uncensored-MXFP4-Basalt; official author pack jesdga/Mistral-5-Nano-Basalt"
