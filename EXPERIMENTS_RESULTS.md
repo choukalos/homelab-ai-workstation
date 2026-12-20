@@ -142,6 +142,25 @@ Launch (Phase B only, daily stopped): `/home/chuck/data/models/basalt/start-basa
   the host driver (595.112.07, CUDA 13.2 generation) is the only shared
   piece and is current. See `basalt/README.md` (cuBLAS section).
 
+#### Phase B, second window — 2026-12-20 15:09–15:12Z (pair B done)
+
+- **Pair B (Qwen4 pack) complete:** `basalt-qwen4-35b/20261220T151124Z` —
+  workbench full 12/12, suite v1.1, served alias `qwen4` from the repo
+  config `basalt/configs/qwen4-35b.json` (GATE held — no mislabel). Det
+  scores: 8/8 deterministic tasks ≥0.95 (service_chain 0.9821 — the v1.1
+  fix held on Qwen4 too); copy/planning 4 tasks pending judge. Perf shapes
+  (`results/20261220_151100__basalt-q4`): TTFT 9.3 ms (27B run: 26.7),
+  filler 8556 tok/s (27B: 3475), stress 80/80; engine log shows ~400–483
+  t/s decode per stream at 57% MTP acceptance. VRAM ~21 GB at load — MoE
+  expert tiering put the rest in host RAM (single-card protocol).
+- **model-manager bug found + fixed (same window):** `basalt stop`'s pkill
+  pattern (`bin/basalt serve`) missed Basalt's actual process — it runs as
+  `python -m serve.server --engine-bin .../bin/basalt` — so stop killed the
+  engine child but left a hollow python wrapper serving :8001 (model
+  unloaded) and reported success. Pattern now matches both forms
+  (`serve.server --engine-bin|bin/basalt serve`); leftover shell cleaned up
+  manually, :8001 verified free, daily healthy.
+
 ### Comparisons & caveats
 
 - vs recorded vLLM 27B baselines (123.95 / 136.7 tok/s decode, Phase-4 config).
@@ -171,10 +190,10 @@ vLLM, revisit at the next release.
       `experiment-basalt-qwen4-35b` profiles (queued placeholders with runbooks;
       native engine, port 8001, both packs on disk). Glimmer + NemoChonk parked
       profiles point at this experiment as the trial engine.
-- [ ] Phase B: downtime A/B window — **pair A done 2026-12-20** (2× 27B runs,
-      workbench full 12/12 in 31 s); **pair B (Qwen4 pack) still pending** —
-      now a one-liner: `model-manager basalt start experiment-basalt-qwen4-35b`
-      (config checked in + GATE-enforced); perf shapes pending
+- [x] Phase B: downtime A/B window — **pair A done 2026-12-20** (2× 27B runs,
+      workbench full 12/12 in 31 s); **pair B done 2026-12-20 15:11Z**
+      (Qwen4, workbench full 12/12 + perf shapes); judge scoring of all
+      three runs pending (`model-manager judge score`)
 - [ ] Decision + EXPERIMENTS_RESULTS verdict
 
 ## ⏸️ Experiment 13: Muse-Glimmer-1.5-30B-NVFP4 — PARKED, phase 0 done (2026-12-19)

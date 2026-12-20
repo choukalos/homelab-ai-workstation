@@ -268,3 +268,10 @@ the manifest's `engine.model`, moved to `basalt-qwen38-27b/`). model-manager
 gaps fixed: :8001 native-basalt probe in `status` + idempotent vLLM start.
 Pair B (Qwen4 pack) + perf shapes still pending — see EXPERIMENTS_RESULTS.md
 Experiment 15 ("Phase B, first window").
+
+**Second Phase B window 2026-12-20 (15:09–15:12Z):** pair B (Qwen4) done —
+`basalt-qwen4-35b/20261220T151124Z`, workbench full 12/12 + perf shapes, GATE
+held (served alias `qwen4` from the repo config). `basalt stop` pkill-pattern
+bug found + fixed (Basalt runs as `python -m serve.server --engine-bin ...
+/bin/basalt` — the old pattern left a hollow :8001 shell). All three Basalt
+runs now pending judge scoring: `model-manager judge score`.

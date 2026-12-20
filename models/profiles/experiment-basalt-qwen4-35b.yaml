@@ -1,7 +1,7 @@
 # experiment-basalt-qwen4-35b — Basalt engine + Qwen4-35B-A3B (Experiment 15, pair B)
-# Status: PAIR B PENDING — config + tooling ready (2026-12-20): config checked
-# in at basalt/configs/qwen4-35b.json, model-manager basalt flow live. Needs a
-# downtime window.
+# Status: PAIR B DONE 2026-12-20 15:09–15:12Z (workbench full 12/12, suite v1.1,
+# perf shapes recorded; judge scoring pending). Managed by model-manager
+# basalt (see basalt/README.md).
 #
 # Basalt is a native binary (NOT docker-compose). Start/stop via
 # model-manager (see basalt/README.md):

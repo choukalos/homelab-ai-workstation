@@ -178,14 +178,21 @@ basalt_probe() {
 
 # --- Basalt (native engine) helpers — see basalt/README.md ---
 
+# Basalt runs as `python -m serve.server --engine-bin .../bin/basalt` (the
+# bin/basalt launcher execs the python server) — match BOTH the wrapper and
+# a direct `basalt serve` invocation. (2026-12-20: the old pattern
+# 'bin/basalt serve' missed the wrapper, so basalt stop left a hollow
+# :8001 shell with a zombie engine behind.)
+BASALT_PROC_PATTERN='serve\.server --engine-bin|bin/basalt serve'
+
 basalt_is_running() {
-    pgrep -f 'bin/basalt serve' >/dev/null 2>&1
+    pgrep -f "$BASALT_PROC_PATTERN" >/dev/null 2>&1
 }
 
 # Kill the basalt process and wait for it (and the port) to go away.
 basalt_kill() {
     if basalt_is_running; then
-        pkill -f 'bin/basalt serve' 2>/dev/null || true
+        pkill -f "$BASALT_PROC_PATTERN" 2>/dev/null || true
         local i=0
         while basalt_is_running && (( i < 30 )); do sleep 1; i=$((i+1)); done
         basalt_is_running && return 1
@@ -2146,7 +2153,7 @@ cmd_experiment_switch() {
             echo -e "    ${GREEN}✓ Basalt stopped${NC}"
             rm -f "$BASALT_STATE_FILE"
         else
-            echo -e "    ${RED}✗ Basalt would not die — aborting switch: pgrep -af 'bin/basalt serve'${NC}"
+            echo -e "    ${RED}✗ Basalt would not die — aborting switch: pgrep -af 'serve.server --engine-bin|bin/basalt serve'${NC}"
             return 1
         fi
     fi
@@ -2435,7 +2442,7 @@ cmd_basalt_stop() {
 
     sub_section "Stopping Basalt..."
     if ! basalt_kill; then
-        echo -e "  ${RED}✗ Basalt still running after 30s — investigate: pgrep -af 'bin/basalt serve'${NC}"
+        echo -e "  ${RED}✗ Basalt still running after 30s — investigate: pgrep -af 'serve.server --engine-bin|bin/basalt serve'${NC}"
         return 1
     fi
     echo -e "  ${GREEN}✓ Basalt stopped${NC}"
