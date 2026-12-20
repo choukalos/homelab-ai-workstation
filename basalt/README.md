@@ -10,6 +10,10 @@ binary artifacts stay host-side.
 - Experiments run **only on GPU 0 (RTX PRO 5000, 72 GB)**. The daily vLLM
   container (`qwen38`) is stopped for the window; the card is dedicated to
   the experiment. **No peer-GPU usage** (the RTX PRO 4000 stays out of it).
+  **GPU 1 tenants stay up** (media pipeline, ComfyUI, ollama copywriter —
+  second card; chuck keeps copywriter access during the window, 2026-12-20).
+  If a specific experiment hits the host RAM wall, stop GPU 1 tenants
+  manually for that window (`model-manager media down`).
 - MoE models that outgrow VRAM use Basalt's expert tiering:
   **VRAM → host RAM → SSD** if the engine supports it. A 95B-class model is
   a single-card problem, not a multi-GPU problem.

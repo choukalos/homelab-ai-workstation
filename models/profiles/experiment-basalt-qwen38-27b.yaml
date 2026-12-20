@@ -53,7 +53,7 @@ compatible_modes:
   - experiment
 
 runbook:  # Phase B — model-manager owns the window now
-  - "1. model-manager basalt start experiment-basalt-qwen38-27b   (stops daily + media/comfyui + ollama, launches :8001, enforces the GATE)"
+  - "1. model-manager basalt start experiment-basalt-qwen38-27b   (stops the daily on GPU 0 — GPU 1 tenants stay up — launches :8001, enforces the GATE)"
   - "2. ./scripts/benchmark.sh --endpoint http://localhost:8001/v1 --candidate basalt-qwen38-27b --wb-tier full --variant basalt-27b"
   - "3. model-manager basalt stop   (kills basalt, restores the daily, clears state)"
 

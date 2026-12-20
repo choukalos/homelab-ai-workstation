@@ -234,8 +234,11 @@ except:
 }
 
 # Free GPU 0 for an experiment window: stop the daily (KEEP the container so
-# `docker start qwen38` restores it fast), stop media/comfyui (RAM wall),
-# unload ollama models. Same teardown as the vLLM experiment flow.
+# `docker start qwen38` restores it fast). GPU 1 tenants (media pipeline,
+# ComfyUI, ollama copywriter) STAY UP — they run on the second card and
+# chuck wants copywriter access during the window (2026-12-20). If a
+# specific experiment hits the host RAM wall, stop GPU 1 tenants manually
+# for that window (model-manager media down).
 basalt_free_gpu0() {
     sub_section "Stopping daily (qwen38)..."
     if container_running "qwen38"; then
@@ -243,23 +246,6 @@ basalt_free_gpu0() {
         echo -e "    ${GREEN}✓ Stopped (container kept for fast restore)${NC}"
     else
         echo -e "    ${CYAN}Not running${NC}"
-    fi
-
-    sub_section "Stopping media pipeline + ComfyUI (frees ~14 GB VRAM / RAM)..."
-    if container_running "comfyui_backend" || container_running "media_pipeline"; then
-        docker compose -f "$COMPOSE_DIR/compose/comfyui.yml" --profile image down --timeout 30 2>&1 | sed 's/^/    /' || true
-        echo -e "    ${GREEN}✓ Stopped${NC}"
-    else
-        echo -e "    ${CYAN}Not running — nothing to stop${NC}"
-    fi
-
-    local loaded_ollama
-    loaded_ollama=$(docker exec ollama ollama ps 2>/dev/null | tail -n +2 | awk '{print $1}' || true)
-    if [[ -n "$loaded_ollama" ]]; then
-        sub_section "Unloading Ollama models from GPU..."
-        for m in $loaded_ollama; do
-            docker exec ollama ollama stop "$m" 2>&1 | sed 's/^/    /' || true
-        done
     fi
 }
 
@@ -1804,28 +1790,11 @@ cmd_experiment_start() {
         sub_section "Stopping current vLLM..."
         stop_container "qwen38"
 
-        # Stop the media pipeline + ComfyUI. They hold ~14 GB VRAM and several GB
-        # of RAM; the experiment's memory budget (see profile notes / compose
-        # header) requires that headroom — running alongside puts the host at the
-        # RAM wall and can OOM-kill the image services.
-        sub_section "Stopping media pipeline + ComfyUI (frees ~14 GB VRAM)..."
-        if container_running "comfyui_backend" || container_running "media_pipeline"; then
-            docker compose -f "$COMPOSE_DIR/compose/comfyui.yml" --profile image down --timeout 30 2>&1 | sed 's/^/    /' || true
-            echo -e "    ${GREEN}✓ Stopped${NC}"
-        else
-            echo -e "    ${CYAN}Not running — nothing to stop${NC}"
-        fi
-
-        # Unload any Ollama models so the GPU is fully free (keep_alive would
-        # otherwise hold VRAM for 5m after the last request).
-        local loaded_ollama
-        loaded_ollama=$(docker exec ollama ollama ps 2>/dev/null | tail -n +2 | awk '{print $1}' || true)
-        if [[ -n "$loaded_ollama" ]]; then
-            sub_section "Unloading Ollama models from GPU..."
-            for m in $loaded_ollama; do
-                docker exec ollama ollama stop "$m" 2>&1 | sed 's/^/    /' || true
-            done
-        fi
+        # GPU 1 tenants (media pipeline, ComfyUI, ollama copywriter) stay up:
+        # they run on the second card and chuck wants copywriter access during
+        # the experiment window (2026-12-20). If a specific experiment hits
+        # the host RAM wall, stop GPU 1 tenants manually for that window
+        # (model-manager media down).
 
         # Save current mode for rollback
         if [[ "$current" != "unknown" && "$current" != "none" ]]; then
@@ -1948,12 +1917,8 @@ except:
     sub_section "Stopping current vLLM..."
     stop_container "qwen38"
 
-    # Stop the media pipeline + ComfyUI (~14 GB VRAM — see named-profile path above)
-    if container_running "comfyui_backend" || container_running "media_pipeline"; then
-        sub_section "Stopping media pipeline + ComfyUI (frees ~14 GB VRAM)..."
-        docker compose -f "$COMPOSE_DIR/compose/comfyui.yml" --profile image down --timeout 30 2>&1 | sed 's/^/    /' || true
-        echo -e "    ${GREEN}✓ Stopped${NC}"
-    fi
+    # GPU 1 tenants (media pipeline, ComfyUI, ollama copywriter) stay up —
+    # second card; see the named-profile path above (2026-12-20).
     
     # Save current mode for rollback
     if [[ "$current" != "unknown" && "$current" != "none" ]]; then
@@ -2383,7 +2348,7 @@ cmd_basalt_start() {
     local current
     current=$(current_mode)
     if [[ "$force" != true ]]; then
-        echo -e "${BOLD}This stops the daily (and media/comfyui) until 'basalt stop'. Proceed?${NC}"
+        echo -e "${BOLD}This stops the daily until 'basalt stop' (GPU 1 tenants stay up). Proceed?${NC}"
         read -r -p "  [y/N] " confirm
         [[ "$confirm" == "y" || "$confirm" == "Y" ]] || { echo -e "  ${YELLOW}Aborted.${NC}"; return 0; }
     fi

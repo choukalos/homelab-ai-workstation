@@ -117,10 +117,11 @@ Launch (Phase B only, daily stopped): `/home/chuck/data/models/basalt/start-basa
   `backend:` field dispatches): `basalt status | prepare <P> | start <P>
   [--yes] | stop [--yes]`. `prepare` = no-downtime verification (pack on
   disk, config present, `basalt config check` green, state recorded). `start`
-  = the full window: stops daily + media/comfyui + ollama (card dedicated to
-  the experiment), launches :8001, waits, and **enforces the GATE** (served
-  model must match the profile's expected name — the 04:32 mislabel failure
-  mode is now impossible through model-manager). `stop` kills Basalt,
+  = the full window: stops the daily (GPU 0 dedicated to the experiment;
+  GPU 1 tenants — media/comfyui/ollama copywriter — stay up, 2026-12-20),
+  launches :8001, waits, and **enforces the GATE** (served model must match
+  the profile's expected name — the 04:32 mislabel failure mode is now
+  impossible through model-manager). `stop` kills Basalt,
   restores the daily, clears state. `experiment start/switch --profile` and
   `mode rollback` dispatch/tear down Basalt correctly; `profile validate`
   has a basalt branch (pack + config checks).
