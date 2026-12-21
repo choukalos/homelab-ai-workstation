@@ -15,5 +15,10 @@ BASE=/home/chuck/data/models/basalt
 CONFIG="${1:?usage: start-basalt.sh <config.json> [extra args...]}"
 [[ -f "$CONFIG" ]] || { echo "error: config not found: $CONFIG" >&2; exit 1; }
 export LD_LIBRARY_PATH="$BASE/cuda-libs/usr/local/cuda-13.1/targets/x86_64-linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-cd "$BASE/basalt-v0.9.0-linux-x64"
+cd "$BASE/basalt-v0.10.0-linux-x64"
+# API key flows from the environment (BASALT_API_KEY, e.g. via systemd EnvironmentFile),
+# never from the command line or a config file (the binary takes --api-key as a flag only).
+if [[ -n "${BASALT_API_KEY:-}" ]]; then
+  exec ./bin/basalt serve --config "$CONFIG" --api-key "$BASALT_API_KEY" "${@:2}"
+fi
 exec ./bin/basalt serve --config "$CONFIG" "${@:2}"

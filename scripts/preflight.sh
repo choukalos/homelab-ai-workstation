@@ -2,8 +2,8 @@
 # matrix-preflight — Pre-flight validation for mode switches
 # Usage: matrix-preflight <MODE|PROFILE>
 #
-# MODE:  daily | qwen-coder | llms | experiment | images
-# PROFILE: matrix-coder | matrix-coder-partial | matrix-gemma4-moe | embeddings | experiment | comfyui
+# MODE:  daily | main | qwen-coder | llms | experiment | images
+# PROFILE: matrix-coder | matrix-main | matrix-coder-partial | matrix-gemma4-moe | embeddings | experiment | comfyui
 #
 # Exit 0 = all PASS, Exit 1 = FAIL(s), Exit 2 = usage error
 
@@ -33,8 +33,8 @@ section() { echo -e "\n--- $1 ---"; }
 usage() {
     echo "Usage: $0 <MODE|PROFILE>"
     echo ""
-    echo "Modes:    daily  legacy-daily  qwen-coder  llms  experiment  images"
-    echo "Profiles: matrix-coder  matrix-coder-partial  matrix-gemma4-moe  embeddings  experiment  comfyui"
+    echo "Modes:    daily  main  legacy-daily  qwen-coder  llms  experiment  images"
+    echo "Profiles: matrix-coder  matrix-main  matrix-coder-partial  matrix-gemma4-moe  embeddings  experiment  comfyui"
     echo "          media-gpu1  ollama-copywriter-gpu1  matrix-coder-flashnext"
     exit 2
 }
@@ -128,6 +128,10 @@ MODE_PROFILES[qwen-coder]="matrix-coder embeddings"
 MODE_PROFILES[llms]="matrix-coder matrix-gemma4-moe embeddings"
 MODE_PROFILES[experiment]="experiment embeddings"
 MODE_PROFILES[images]="comfyui media-pipeline matrix-gemma4-moe embeddings"
+# main = the Basalt daily (Phase 0, 2026-12-21): matrix-main (native engine,
+# :8000 via the basalt-daily user unit) replaces matrix-coder as the daily
+# driver. Same companion set as daily.
+MODE_PROFILES[main]="matrix-main media-gpu1 ollama-copywriter-gpu1 embeddings"
 
 # Determine if TARGET is a mode or a profile
 if [[ -n "${MODE_PROFILES[$TARGET]+x}" ]]; then
@@ -257,12 +261,17 @@ except Exception as e:
             warn "  $profile: compose is '$COMPOSE' — will need manual launch"
             ;;
         *)
-            # Resolve compose file paths
-            COMPOSE_PATH="$BASE_DIR/$COMPOSE"
-            if [[ -f "$COMPOSE_PATH" ]]; then
-                pass "  $profile: compose file exists"
+            if [[ "$BACKEND" == "basalt" ]]; then
+                # Native engine — no compose by design (see basalt/README.md)
+                pass "  $profile: native basalt engine — no compose by design"
             else
-                fail "  $profile: compose file missing ($COMPOSE_PATH)"
+                # Resolve compose file paths
+                COMPOSE_PATH="$BASE_DIR/$COMPOSE"
+                if [[ -f "$COMPOSE_PATH" ]]; then
+                    pass "  $profile: compose file exists"
+                else
+                    fail "  $profile: compose file missing ($COMPOSE_PATH)"
+                fi
             fi
             ;;
     esac
@@ -310,6 +319,14 @@ except Exception as e:
                 pass "  $profile: ComfyUI data dir exists"
             else
                 warn "  $profile: ComfyUI data dir missing"
+            fi
+            ;;
+        basalt)
+            # Native engine — the pack is a single file on disk
+            if [[ -f "$MODEL_PATH" ]]; then
+                pass "  $profile: basalt pack on disk ($(du -sh "$MODEL_PATH" 2>/dev/null | cut -f1))"
+            else
+                fail "  $profile: basalt pack missing: $MODEL_PATH"
             fi
             ;;
     esac

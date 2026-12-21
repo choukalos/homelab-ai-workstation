@@ -1,0 +1,12 @@
+[Unit]
+Description=Basalt daily model server (NemoChonk 95B MXFP4)
+After=network-online.target
+
+[Service]
+EnvironmentFile=/home/chuck/homelab/.env
+ExecStart=/home/chuck/homelab/basalt/start-basalt.sh /home/chuck/homelab/basalt/configs/nemochonk-95b-daily.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

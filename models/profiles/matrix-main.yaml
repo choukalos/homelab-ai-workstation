@@ -1,0 +1,43 @@
+# matrix-main — New daily driver (NemoChonk 95B MXFP4 on Basalt v0.10.0)
+# Status: ACTIVE (Phase 0 prep 2026-12-21; swap window pending)
+# Replaces matrix-coder (qwen38 vLLM 27B) as the port-8000 daily driver.
+#
+# Native Basalt engine — no container. Served model name (nemochonk-95b-mxfp4)
+# comes from the config alias in basalt/configs/nemochonk-95b-daily.json.
+# Start/stop path: the basalt-daily USER unit (systemctl --user), with the
+# basalt/start-basalt.sh wrapper as fallback (same launch the experiment flow
+# uses). One-shot rollback: scripts/basalt-daily-rollback.sh.
+
+name: matrix-main
+alias: matrix-main
+backend: basalt          # native Basalt engine (SM120) — no container
+status: active
+
+model:
+  path: /home/chuck/data/models/basalt/models/Mistral-5-Nano-Preview-MXFP4.basalt
+  quantization: MXFP4
+  expected_vram: ~58 GB VRAM (MoE experts tier to host RAM -> SSD) — single card, no peer GPU
+  parameters: 95B MoE (7B active)
+  context: 262144
+  vision: true
+
+launch:
+  container: none        # native engine — no container
+  compose: "(none — native engine)"
+  basalt_config: basalt/configs/nemochonk-95b-daily.json
+  unit: basalt-daily     # USER unit (systemctl --user) — the production start/stop path
+  port: 8000
+
+health:
+  endpoint: http://localhost:8000/v1/models
+  expected_model_name: nemochonk-95b-mxfp4
+
+compatible_modes:
+  - main
+
+notes:
+  - "Phase 0 (B of 2) prep 2026-12-21: profile + mode 'main' + basalt backend in the model-manager switch path; swap window = loginctl enable-linger chuck + systemctl --user enable basalt-daily.service + flip qwen38 restart policy to 'no' + model-manager mode switch --yes main"
+  - "Forward switch (daily→main): docker stop qwen38 (container kept), systemctl --user start basalt-daily, verify :8000 serves nemochonk-95b-mxfp4"
+  - "Reverse switch (main→daily): systemctl --user stop basalt-daily (pkill fallback), docker start qwen38, verify :8000 serves qwen38-27b"
+  - "Pack: official author pack jesdga/Mistral-5-Nano-Preview-MXFP4.basalt (59.2 GB, sha256-verified 2026-12-20; see experiment-mistral5-nemochonk-95b-mxfp4.yaml)"
+  - "Config: basalt/configs/nemochonk-95b-daily.json (port 8000, ctx 262144, kv int8, spec 4, max-running 4, vision dynamic) — validated with `basalt config check`"

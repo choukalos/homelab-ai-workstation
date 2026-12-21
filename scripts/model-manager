@@ -45,7 +45,7 @@ SCRIPTS_DIR="$BASE_DIR/scripts"
 # Configs + tooling are git-managed under $BASE_DIR/basalt/; the engine
 # binary, cuBLAS 13 libs, and packs are host-side (too big for git).
 BASALT_HOME="/home/chuck/data/models/basalt"
-BASALT_BIN="$BASALT_HOME/basalt-v0.9.0-linux-x64/bin/basalt"
+BASALT_BIN="$BASALT_HOME/basalt-v0.10.0-linux-x64/bin/basalt"
 BASALT_CUDA_LIBS="$BASALT_HOME/cuda-libs/usr/local/cuda-13.1/targets/x86_64-linux/lib"
 BASALT_DIR="$BASE_DIR/basalt"
 BASALT_PACKS_JSON="$BASALT_DIR/packs.json"
@@ -73,6 +73,11 @@ MODE_PROFILES[qwen-coder]="matrix-coder embeddings"
 MODE_PROFILES[llms]="matrix-coder matrix-gemma4-moe embeddings"
 MODE_PROFILES[experiment]="experiment embeddings"
 MODE_PROFILES[images]="comfyui media-pipeline matrix-gemma4-moe embeddings"
+# main — the Basalt daily (Phase 0, 2026-12-21): matrix-main (NemoChonk 95B
+# MXFP4 on Basalt v0.10.0 — native engine on :8000 via the basalt-daily USER
+# unit) replaces matrix-coder (qwen38 vLLM 27B) as the daily driver. Same
+# companion set as daily (GPU 1 XOR tenants + embeddings).
+MODE_PROFILES[main]="matrix-main media-gpu1 ollama-copywriter-gpu1 embeddings"
 
 # Colors
 RED='\033[0;31m'
@@ -209,6 +214,35 @@ basalt_config_path() {
     local rel
     rel=$(profile_get "$1" "launch.basalt_config")
     [[ -n "$rel" && "$rel" != "None" ]] && echo "$BASE_DIR/$rel"
+}
+
+# <profile> -> its basalt USER-unit name (launch.unit), "" if unset.
+basalt_profile_unit() {
+    local u
+    u=$(profile_get "$1" "launch.unit")
+    [[ -n "$u" && "$u" != "None" ]] && echo "$u"
+}
+
+# Is the given USER unit active? (systemctl --user) Defaults to basalt-daily.
+basalt_unit_active() {
+    systemctl --user is-active --quiet "${1:-basalt-daily}" 2>/dev/null
+}
+
+# Does a container with this name exist (running OR stopped)?
+container_exists() {
+    docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$1"
+}
+
+# Unit name of the basalt profile in a mode's profile list ("" if none).
+mode_basalt_unit() {
+    local p u
+    for p in ${MODE_PROFILES[$1]:-}; do
+        if [[ "$(profile_backend "$p")" == "basalt" ]]; then
+            u=$(profile_get "$p" "launch.unit")
+            [[ -n "$u" && "$u" != "None" ]] && { echo "$u"; return 0; }
+        fi
+    done
+    return 0
 }
 
 # Wait for a URL-only endpoint (no container) to serve the expected model.
@@ -441,6 +475,16 @@ write_active_profiles() {
                 status="running"
             elif [[ "$backend" == "comfyui" ]] && container_running "comfyui_backend"; then
                 status="running"
+            elif [[ "$backend" == "basalt" ]]; then
+                # Native engine (mode 'main'): the profile's USER unit is the
+                # liveness signal.
+                local bu
+                bu=$(profile_get "$p" "launch.unit")
+                if [[ -n "$bu" && "$bu" != "None" ]] && systemctl --user is-active --quiet "$bu" 2>/dev/null; then
+                    status="running"
+                else
+                    status="stopped"
+                fi
             else
                 status="stopped"
             fi
@@ -485,7 +529,7 @@ cmd_init() {
     
     # Detect mode by matching container states to MODE_PROFILES
     local detected_mode="unknown"
-    for mode in daily qwen-coder llms experiment images; do
+    for mode in daily main qwen-coder llms experiment images; do
         local profiles="${MODE_PROFILES[$mode]}"
         local mode_vllm=false
         local mode_ollama=false
@@ -505,6 +549,21 @@ cmd_init() {
             break
         fi
     done
+
+    # 'main' must be verified against :8000 — a dead basalt EXPERIMENT
+    # (qwen38 stopped, GPU 1 tenants up) matches the container pattern but
+    # serves nothing on :8000.
+    if [[ "$detected_mode" == "main" ]]; then
+        local _mp _mexp _mserved
+        for _mp in ${MODE_PROFILES[main]}; do
+            if [[ "$(profile_backend "$_mp")" == "basalt" ]]; then
+                _mexp=$(profile_get "$_mp" "health.expected_model_name")
+                break
+            fi
+        done
+        _mserved=$(curl -sf --max-time 3 http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
+        [[ "$_mserved" == "$_mexp" ]] || detected_mode="unknown"
+    fi
     
     # If vLLM is running but mode wasn't matched, try to figure out which profile
     if [[ "$detected_mode" == "unknown" && "$has_vllm" == true ]]; then
@@ -658,6 +717,16 @@ cmd_status() {
                 status_icon="${GREEN}●${NC}"
                 running_text="running"
             fi
+        elif [[ "$backend" == "basalt" ]]; then
+            # Native engine (mode 'main'): the profile's USER unit is the
+            # liveness signal (experiment-basalt profiles have no unit —
+            # they keep showing as stopped, as before).
+            local bunit
+            bunit=$(profile_get "$profile" "launch.unit")
+            if [[ -n "$bunit" && "$bunit" != "None" ]] && systemctl --user is-active --quiet "$bunit" 2>/dev/null; then
+                status_icon="${GREEN}●${NC}"
+                running_text="running"
+            fi
         elif container_running "$container"; then
             status_icon="${GREEN}●${NC}"
             running_text="running"
@@ -719,7 +788,7 @@ cmd_list() {
     echo ""
     section "Available Modes"
     echo ""
-    for mode in daily qwen-coder llms experiment images; do
+    for mode in daily main qwen-coder llms experiment images; do
         local profiles="${MODE_PROFILES[$mode]}"
         printf "  ${BOLD}%-15s${NC}  %s\n" "$mode" "$profiles"
     done
@@ -789,7 +858,7 @@ cmd_mode_switch() {
     if [[ -z "$target_mode" ]]; then
         echo -e "  ${RED}Usage: model-manager mode switch [--yes] <MODE>${NC}"
         echo ""
-        echo "  Modes: daily legacy-daily qwen-coder llms experiment images"
+        echo "  Modes: daily main legacy-daily qwen-coder llms experiment images"
         return 1
     fi
     
@@ -797,7 +866,7 @@ cmd_mode_switch() {
     if [[ -z "${MODE_PROFILES[$target_mode]+x}" ]]; then
         echo -e "  ${RED}Unknown mode: $target_mode${NC}"
         echo ""
-        echo "  Valid modes: daily legacy-daily qwen-coder llms experiment images"
+        echo "  Valid modes: daily main legacy-daily qwen-coder llms experiment images"
         return 1
     fi
     
@@ -832,6 +901,29 @@ cmd_mode_switch() {
     for p in $target_profiles; do
         if [[ "$(profile_backend "$p")" == "vllm" ]]; then
             target_vllm="$p"
+            break
+        fi
+    done
+
+    # Which basalt profile does the target mode need? (at most one — the
+    # 'main' mode's native daily driver on :8000)
+    local target_basalt=""
+    for p in $target_profiles; do
+        if [[ "$(profile_backend "$p")" == "basalt" ]]; then
+            target_basalt="$p"
+            break
+        fi
+    done
+    local target_basalt_unit
+    target_basalt_unit=$(mode_basalt_unit "$target_mode")
+
+    # Is the CURRENT mode a basalt mode (leaving it requires a basalt stop)?
+    local current_is_basalt_mode=false
+    local current_basalt_unit=""
+    for p in ${MODE_PROFILES[$current]:-}; do
+        if [[ "$(profile_backend "$p")" == "basalt" ]]; then
+            current_is_basalt_mode=true
+            current_basalt_unit=$(profile_get "$p" "launch.unit")
             break
         fi
     done
@@ -972,10 +1064,27 @@ cmd_mode_switch() {
         fi
     fi
     
+    # Basalt plan (native engine — the 'main' mode's daily driver on :8000)
+    local basalt_action="none"
+    if [[ -n "$target_basalt" ]]; then
+        local basalt_expected
+        basalt_expected=$(profile_get "$target_basalt" "health.expected_model_name")
+        local served_8000
+        served_8000=$(curl -sf --max-time 5 http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
+        if [[ -n "$served_8000" && "$served_8000" == "$basalt_expected" ]] && basalt_is_running; then
+            basalt_action="keep (serving $served_8000)"
+        else
+            basalt_action="start $target_basalt"
+        fi
+    elif [[ "$current_is_basalt_mode" == true ]] && { basalt_is_running || basalt_unit_active "$current_basalt_unit"; }; then
+        basalt_action="stop (basalt → vLLM)"
+    fi
+
     [[ "$vllm_action" != "none" ]] && echo -e "  vLLM:     ${BOLD}$vllm_action${NC}"
     [[ "$ollama_action" != "none" ]] && echo -e "  Ollama:   ${BOLD}$ollama_action${NC}"
     [[ "$comfyui_action" != "none" ]] && echo -e "  ComfyUI:  ${BOLD}$comfyui_action${NC}"
-    [[ "$vllm_action" == "none" && "$ollama_action" == "none" && "$comfyui_action" == "none" ]] && \
+    [[ "$basalt_action" != "none" ]] && echo -e "  Basalt:   ${BOLD}$basalt_action${NC}"
+    [[ "$vllm_action" == "none" && "$ollama_action" == "none" && "$comfyui_action" == "none" && "$basalt_action" == "none" ]] && \
         echo -e "  ${CYAN}No changes needed — all profiles already match target mode${NC}"
     echo -e "  Aliases:  ${BOLD}$target_profiles${NC}"
     echo ""
@@ -1018,7 +1127,36 @@ cmd_mode_switch() {
     # Stop vLLM if needed (before starting a new one)
     if [[ "$vllm_action" == *"stop"* || "$vllm_action" == *"swap"* ]]; then
         sub_section "Stopping vLLM..."
-        stop_container "qwen38"
+        if [[ -n "$target_basalt" ]]; then
+            # Basalt takes over :8000 — KEEP the container (docker stop, no rm)
+            # so the reverse switch is a fast `docker start qwen38`.
+            if container_running "qwen38"; then
+                docker stop qwen38 2>&1 | sed 's/^/    /'
+                echo -e "    ${GREEN}✓ Stopped (container kept for fast restore)${NC}"
+            else
+                echo -e "    ${CYAN}Not running${NC}"
+            fi
+        else
+            stop_container "qwen38"
+        fi
+    fi
+
+    # Stop the Basalt daily (native, :8000) when leaving a basalt mode.
+    # Unit-first (systemctl --user stop), then the process-kill fallback — a
+    # still-running engine holds GPU 0 + :8000 and would fake the vLLM health
+    # check. Scoped to current-is-basalt-mode so it never touches a :8001
+    # basalt experiment (existing experiment behavior is unchanged).
+    if [[ -z "$target_basalt" && "$current_is_basalt_mode" == true ]] && { basalt_is_running || basalt_unit_active "$current_basalt_unit"; }; then
+        sub_section "Stopping Basalt daily (:8000)..."
+        if [[ -n "$current_basalt_unit" ]]; then
+            systemctl --user stop "$current_basalt_unit" 2>&1 | sed 's/^/    /' || true
+        fi
+        if ! basalt_kill; then
+            echo -e "    ${RED}✗ Basalt would not die — aborting switch (state NOT updated): pgrep -af 'serve.server --engine-bin|bin/basalt serve'${NC}"
+            return 1
+        fi
+        echo -e "    ${GREEN}✓ Basalt stopped${NC}"
+        rm -f "$BASALT_STATE_FILE"
     fi
     
     # Stop ComfyUI if needed (also stops media-pipeline — same compose file + profile "image").
@@ -1043,6 +1181,20 @@ cmd_mode_switch() {
         served_now=$(curl -sf --max-time 5 http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
         if container_running "qwen38" && [[ -n "$vllm_expected" && "$served_now" == "$vllm_expected" ]]; then
             echo -e "    ${GREEN}✓ vLLM already running and serving '$served_now' — skipping start${NC}"
+        elif [[ "$current_is_basalt_mode" == true ]] && container_exists "qwen38"; then
+            # Fast restore after a basalt switch: the forward path kept the
+            # container (docker stop, no rm) — `docker start qwen38` is the
+            # documented reverse (300 s: a fully cold vLLM start).
+            echo "    Fast restore: docker start qwen38 (container kept by the basalt switch)..."
+            docker start qwen38 2>&1 | sed 's/^/    /'
+            echo "    Waiting for vLLM to initialize (container: qwen38)..."
+            if wait_healthy "qwen38" "http://localhost:8000/v1/models" "$vllm_expected" 300; then
+                echo -e "    ${GREEN}✓ vLLM healthy (container running, serving: ${vllm_expected:-expected model})${NC}"
+            else
+                echo -e "    ${RED}✗ vLLM did not become healthy within 300s — aborting switch (state NOT updated)${NC}"
+                echo -e "    ${RED}  Check: docker logs qwen38 ; docker ps -a${NC}"
+                return 1
+            fi
         else
         # Safety: port 8000 must actually be free. If something stale is still
         # serving there, the new vLLM cannot bind and the health check below
@@ -1066,6 +1218,46 @@ cmd_mode_switch() {
         fi
     fi
     
+    # Start Basalt daily (native engine on :8000 — the 'main' mode's daily
+    # driver). Unit-first (systemctl --user start basalt-daily); the
+    # start-basalt.sh wrapper is the fallback (same launch the experiment
+    # flow uses).
+    if [[ "$basalt_action" == *"start"* ]]; then
+        sub_section "Starting Basalt daily: $target_basalt"
+        local basalt_config
+        basalt_config=$(basalt_config_path "$target_basalt")
+        if [[ -z "$basalt_config" || ! -f "$basalt_config" ]]; then
+            echo -e "    ${RED}✗ Basalt config missing: ${basalt_config:-<launch.basalt_config unset>} — aborting switch (state NOT updated)${NC}"
+            return 1
+        fi
+        # Safety: port 8000 must actually be free (qwen38 stopped above; a
+        # stale holder would answer the health check and fake a "success").
+        if ss -tln 2>/dev/null | grep -q ":8000 "; then
+            echo -e "    ${RED}✗ Port 8000 is still in use — aborting switch (state NOT updated)${NC}"
+            echo -e "    ${RED}  Find the holder: ss -tlnp | grep ':8000' ; docker ps -a${NC}"
+            return 1
+        fi
+        if [[ -n "$target_basalt_unit" ]] && systemctl --user cat "$target_basalt_unit" &>/dev/null; then
+            echo "    Starting user unit: systemctl --user start $target_basalt_unit"
+            systemctl --user start "$target_basalt_unit" 2>&1 | sed 's/^/    /'
+        else
+            local basalt_log
+            basalt_log="$BASALT_HOME/basalt-${target_basalt}.log"
+            nohup "$BASE_DIR/basalt/start-basalt.sh" "$basalt_config" > "$basalt_log" 2>&1 &
+            echo "    Unit '${target_basalt_unit:-<none>}' not installed — wrapper fallback, PID $! — log: $basalt_log"
+        fi
+        local basalt_expected
+        basalt_expected=$(profile_get "$target_basalt" "health.expected_model_name")
+        echo "    Waiting for :8000 to serve '$basalt_expected' (up to 300s)..."
+        if wait_healthy_url "http://localhost:8000/v1/models" "$basalt_expected" 300; then
+            echo -e "    ${GREEN}✓ Basalt daily healthy (serving: $basalt_expected)${NC}"
+        else
+            echo -e "    ${RED}✗ Basalt did not serve '$basalt_expected' within 300s — aborting switch (state NOT updated)${NC}"
+            echo -e "    ${RED}  Check: journalctl --user -u ${target_basalt_unit:-basalt-daily} / the wrapper log; restore the daily: docker start qwen38${NC}"
+            return 1
+        fi
+    fi
+
     # Start/reload Ollama
     if [[ "$ollama_action" == *"start"* ]]; then
         sub_section "Starting Ollama..."
@@ -2539,7 +2731,7 @@ usage() {
     echo "  basalt start <NAME> [--yes]       Downtime window: stop daily, start Basalt, GATE"
     echo "  basalt stop [--yes]               Stop Basalt, restore daily"
     echo ""
-    echo "Modes: daily legacy-daily qwen-coder llms experiment images"
+    echo "Modes: daily main legacy-daily qwen-coder llms experiment images"
 }
 
 # Load env

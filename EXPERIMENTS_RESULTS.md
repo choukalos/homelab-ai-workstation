@@ -2,6 +2,8 @@
 
 ## 🔬 Experiment 15: Basalt engine validation — Qwen3.8-27B (2026-12-19)
 
+2026-12-21: Phase 0 swap prep staged (daily config, basalt-daily user unit, mode main, rollback script) — see docs/basalt_daily_swap_runbook.md. Swap window pending.
+
 > Status: **PREPARED 2026-12-19 — Phase A runnable now (no downtime), Phase B
 > needs a downtime window.** Goal: validate Basalt's perf claims (up to ~2×
 > prefill / ~1.7× decode vs similar engines, self-reported) against our own
@@ -135,6 +137,41 @@ Launch (Phase B only, daily stopped): `/home/chuck/data/models/basalt/start-basa
   HF API size); `basalt/configs/muse-glimmer-30b.json` checked in and
   `basalt config check` green. Exp 13 is unblocked except the Exp 15 engine
   validation gate.
+- **NemoChonk pack downloaded + verified 2026-12-20** (63,164,235,796 bytes;
+  full-file SHA256 `3044bc42…` matches the pack repo's LFS hash and its
+  `SHA256SUMS` — 4/4 after fetching the missing `quality.json`, revision
+  `f0f82406` = repo HEAD). `basalt/configs/nemochonk-95b.json` authored the
+  same day: the pack's tuned `nemochonk-72x512.prof` expert profile (the
+  pack's ABBA report shows it beats round-robin placement) and the built-in
+  MTP drafter (`spec: 4`, the model guide's default — the daily baseline
+  includes MTP, so the A/B stays fair). Both configs: `basalt config check`
+  + `basalt doctor` green; `model-manager basalt prepare` passed for Exp 13
+  (glimmer) and Exp 14 (nemochonk).
+- **First load attempt FAILED (2026-12-20 17:11Z) — engine/pack adapter
+  mismatch, diagnosed + fixed:** `basalt serve` refused both packs —
+  "architecture is 'museglimmer'/'nemochonk', no model adapter is registered
+  for it". Research (upstream releases + the pack repos): (a) the
+  `museglimmer` adapter landed in **v0.10.0** (2026-12-19) — we were on
+  v0.9.0; (b) the rapidraid NemoChonk pack self-identifies as architecture
+  `nemochonk` and **requires the getraid fork engine** (built with
+  `-DBASALT_MODELS=nemochonk`); its README states it is incompatible with
+  upstream Basalt (different weight layout vs the `mistral5` loader).
+  **Fix:** upgraded the engine to **v0.10.0** (release archive
+  sha256-verified against `release.json`; `uv sync` for the server `.venv`,
+  which the 0.10.0 archive no longer ships; `start-basalt.sh` +
+  model-manager `BASALT_BIN` updated; v0.9.0 tree kept for rollback) and
+  switched Exp 14 to the **official author pack**
+  `jesdga/Mistral-5-Nano-Preview-MXFP4.basalt` (architecture `mistral5`,
+  59.2 GB, built from Mistral's own checkpoint, quality-verified by the
+  engine author in the 0.10.0 notes: KLD 0.00601 / top-1 97.32% vs Mistral's
+  vLLM fork). The rapidraid pack stays on disk (sha256-verified) for a
+  future fork build. Config updated: official pack path, engine-default
+  `mistral5-72x512.prof` expert profile, `spec: 4`, `kv: int8`, ctx 262144.
+  Glimmer: `basalt config check` + `doctor` green on v0.10.0 (adapter
+  registered, model file reads). Official pack landed 2026-12-20 (size
+  59,214,119,810 + full-file sha256 `a4112e81…` verified vs HF API); `doctor`
+  green — the `mistral5` adapter reads it. Both profiles `model-manager
+  basalt prepare`-ed; ready for the benchmark window.
 - **cuBLAS 13 clarification:** the `cuda-libs/` extraction is scoped to the
   Basalt process only (LD_LIBRARY_PATH in start-basalt.sh) — NOT a system
   CUDA update. vLLM containers bundle their own CUDA runtime inside the
