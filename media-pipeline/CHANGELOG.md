@@ -1,5 +1,55 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-22 — Audiobook hardening follow-up (not deployed)
+
+Completed the second independent-review hardening cycle. JSON and multipart
+request bodies are bounded before routing, including chunked requests; large
+bodies are spooled to a bounded temporary file rather than accumulated in
+memory. EPUB/MOBI/PDF/OCR/tool-output and preview-render budgets are enforced,
+and legacy TTS text uses `--text-file` rather than large argv. Randomized
+`mkstemp` partials, atomic replacement/copy helpers, and symlink-tree checks
+protect reused job directories and source collections. Regular-file-only reads,
+finite timeout/integral-number validation, and attempt-based rollback cover
+FIFO, numeric, and failed-commit edge cases. Failed preview/final replacement
+preserves the previous good WAV/M4B where possible. The focused audiobook,
+preview, flow, laptop, and legacy suites pass: **124 tests plus 18 subtests**.
+No commit, push, container restart, laptop render, or Thor deployment is included.
+
+## 2026-12-22 — Laptop short-preview scaffold (not deployed)
+
+Added a loopback-only laptop scaffold for proposed voice/style catalog entries,
+short preview requests, optional local command rendering, serialized preview
+manifests, and deterministic mono/24 kHz/16-bit/non-silent WAV QC. Preview input
+keeps XTTS-v2 style text out of provider arguments and records `applied: false`;
+failed QC leaves no complete preview. The scaffold has no built-in model and
+does not deploy a Thor bridge or a real Dylan laptop voice provider. Synthetic
+WAV renderer tests cover preview creation, catalog metadata, manifest round trips,
+QC failures, HTTP behavior, and laptop/Matrix isolation. See
+`docs/audiobook_laptop_scaffold.md` for configuration and deployment remainder.
+
+## 2026-12-22 — Book-to-audiobook flow
+
+Additive `POST /audiobook` (+ `/audiobook/upload`) async flow: authorized
+DRM-free EPUB/folder/MOBI/PDF/TXT ingestion, ordered chapter manifests,
+style-aware prompt files, existing XTTS voice resolution, per-chapter validation
+and bounded retries, resume from a terminal audiobook job, and one ffmpeg M4B
+with AAC audio, metadata, chapter markers, and optional cover. Final M4B creation
+is gated on ffprobe validation; failed chapters never replace a previous good
+M4B, and partial output is discarded. `pypdf` is the lightweight PDF text dependency; scanned OCR uses local
+`tesseract` (and `pdftoppm` when needed). Sources remain confined to approved
+job/run/basedir or explicit read-only roots; optional local output is separate
+from NAS publishing. Existing queue, ledger, retention, and other flow behavior
+is unchanged. Hardening confines resume/chapter/cover paths and writable
+job directories, removes FFmetadata control-character injection, bounds EPUB,
+book-text/chapter/PDF/tool-output resource use, passes narration through
+`--text-file` instead of argv, and preserves prior M4Bs on failed finalization.
+
+Tests: `test_audiobooks.py` (deterministic ingestion/manifest tests) and
+`test_audiobook_flow.py` (flow, resume, failure cleanup, routes). Real synthetic
+EPUB + generated-WAV smoke jobs verified two chapter markers/AAC audio and an
+embedded JPEG cover with ComfyUI ffmpeg/ffprobe. See
+`docs/audiobook_pipeline.md` for the API and the XTTS-v2 style-prompt limitation.
+
 ## 2026-12-13 — SageAttention experiment: NOT wired in (verdict recorded)
 
 Tested the Reddit-workflow trick (SageAttention via KJNodes'

@@ -6,3 +6,5 @@ uvicorn>=0.29
 python-multipart>=0.0.9
 requests>=2.31
 prometheus-client>=0.20
+# Lightweight PDF text extraction for /audiobook (EPUB/MOBI use stdlib parsers).
+pypdf>=4.0

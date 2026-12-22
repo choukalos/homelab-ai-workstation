@@ -29,7 +29,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY server.py workflows.py comfy_client.py metering.py projects.py .
+COPY server.py workflows.py comfy_client.py metering.py projects.py audiobooks.py .
 
 # Films B2: bundled starting-point LUTs (33^3 Iridas .cube). Staged into
 # RUN_DIR/luts/ at startup so comfyui_backend's ffmpeg lut3d can read them

@@ -12,6 +12,8 @@
 > `docs/matrix_comfyui_media_api.md` (low-level ComfyUI :8188 API),
 > `docs/matrix_validation_log.md` (2026-09-06 run — metering verification + calibration),
 > `media-mcp-client/` (pointer to the `mcp_media` MCP server — `mcp/servers/media` in the homelab-ai-harness repo).
+> **Audiobook:** see [Book-to-audiobook pipeline](audiobook_pipeline.md) for ingestion,
+> resume, M4B, OCR, and the XTTS narration-style boundary.
 
 The **media-pipeline** service (container `media_pipeline`, image
 `media-pipeline:latest`) is a thin FastAPI orchestrator on the GPU host with no
@@ -85,6 +87,8 @@ GET /jobs/{job_id}
 | GET | `/voices` | sync (not a job) — list the TTS voice library | `{"voices":[{name, description, gender, style, added, protected, ref_exists, sample}]}` |
 | POST | `/voices` | JSON `{name, source, description?, gender?, style?, sample_text?}` — register a new voice from a reference wav (3–15 s; QC'd, normalized to 16 kHz mono, sample generated on GPU) | `job_id` → `{"voice","ref","sample","ref_duration_s"}` |
 | DELETE | `/voices/{name}` | sync — remove a voice (ref + sample + manifest entry). `trailer`/`default` are protected → 400 | `{"deleted":"<name>"}` |
+| POST | `/audiobook` | JSON `{source, voice="default", provider="xtts-v2", style_prompt?, max_chars=6000, retries=2, ocr=true}` or multipart `file` + the same Form fields; `resume_job_id` can replace `source` for a terminal prior audiobook job | job ID; done output includes `audiobook`/`m4b`, `manifest`, `provider`, `style_application`, `chapters`, `chapter_markers`, `duration_s`, `resumed_chapters`, `cover_embedded`, and optional `local_output` |
+| POST | `/audiobook/upload` | Explicit multipart alias of `/audiobook` | job ID |
 | POST | `/music` | JSON `{prompt, lyrics="", duration=30, seed=42}` | `{"audio":"<path>/music.wav"}` |
 | POST | `/sfx` | multipart `file(video), duration=8, steps=25, cfg=4.5, seed=42, prompt="", negative_prompt="", fps=24` | `{"audio":"<path>.flac"}` |
 | POST | `/upscale` | multipart `file(video), pipeline="b"\|"a2", resolution=1080, noise_scale=0.0, fps=24, seed=42` | `{"video":"<path>.mp4"}` |
@@ -145,11 +149,23 @@ Notes:
 - `voice` for `/tts` (2026-09-25): a **library name** from `GET /voices`
   (e.g. `trailer`, `default`, `narrator_f`, `deep_m`) or a **reference wav
   path** (host absolute under the run/basedir dirs, or run-dir-relative). The
-  worker is unchanged — `trailer`/`default` pass through as `--voice`,
+  `/tts` behavior is unchanged — `trailer`/`default` pass through as `--voice`,
   everything else resolves to `--reference-audio`. Unknown name → clean 400
   listing available voices (previously: a worker crash with an argparse
   traceback). Raw-path support now actually works (previously the server never
   forwarded `--reference-audio`).
+- **`/audiobook`** (2026-12-22): additive book-to-M4B flow using the existing
+  job queue and XTTS voice library. EPUB spine order, per-book EPUB folders,
+  DRM-checked MOBI, PDF text/OCR hooks, per-chapter manifests, validated resume,
+  bounded retries, chapter markers/metadata/cover, and atomic finalization are
+  implemented. Sources are confined to job/run/basedir paths or an explicitly
+  configured read-only `AUDIOBOOK_SOURCE_ROOT`; optional local pickup output is
+  `AUDIOBOOK_OUTPUT_DIR`, never a NAS publish. See
+  [the audiobook pipeline guide](audiobook_pipeline.md) for format requirements,
+  API examples, and the important limitation that XTTS-v2 has no native
+  style-prompt API (requested style text is preserved in manifest metadata with
+  `applied: false`, while the current worker narrates source text and passes no
+  style argument).
 - **Voice library** (2026-09-25): manifest at
   `<basedir>/models/tts/voices/manifest.json` (auto-seeded on first boot with
   the protected `trailer` + `default` entries). `POST /voices` QC's the
@@ -373,6 +389,7 @@ pull them out (e.g. via `media_pull` / `/dl/{token}`) or move them to
 | `images/edit` | **same Qwen-Image-2.1 model** (unified T2I + edit; canvas follows the edited image; up to 10 images incl. references; `model=legacy` → Qwen-Image-Edit-2511 Q4 + 8-step Lightning) |
 | `shots` | **LTXV 2B 0.9.6** distilled (8-step sigma schedule) + T5-XXL fp8 — `model=ltxv2b` (fast path, ~15 s/clip at 768×512; 1280×720 drafts supported 2026-11-22 → 1280×704 out, ~18 s/clip) · **Wan 2.2 I2V A14B** Q8_0 GGUF (dual HighNoise/LowNoise models, 40 steps) + UMT5-XXL fp8 + Wan 2.1 VAE — `model=wan14b` (quality, 480p ~10–12 min/clip, 720p ~55 min/clip at 81f (CPU offload); default since 2026-10-31 via `MEDIA_SHOT_MODEL`; Q8_0 promoted 2026-11-22 — Phase 6 quant decision, was Q5_K_M; 129f accepted but experimental — QA 2026-11-22: quality degrades vs 81f) · **Wan 2.2 fast** — same experts + lightx2v 4-step distilled LoRAs, 4 steps/cfg 1.0/shift 8.0 — `model=wan14b_fast` (480p ~2 min/clip, ~7× faster than base, equal-or-better sharpness — 2026-12-13; FLF2V supported) |
 | `tts` | XTTS-v2 (separate venv, releases VRAM on exit) |
+| `audiobook` | XTTS-v2 narration + ffmpeg/ffprobe chaptered M4B finalization |
 | `music` | ACE-Step 1.5 (short-lived server per job) |
 | `transcribe` | basic-pitch (ONNX, ~1 GB CPU) + faster-whisper `large-v3` (~3 GB, `venv-transcribe`) + primary-LLM polish (Basalt / `matrix-main`) — deterministic tab data; the LLM only labels/cleans/annotates (validated, deterministic fallback) |
 | `lipsync` | **MuseTalk v1.5** (Films B4) — UNet v1.5 + SD-VAE + dwpose + whisper-tiny + face-parse-bisent, in the dedicated `musetalk` worker container (GPU 1 pinned, idle `sleep` host; clone + venv + weights live in the b4 worker area, mounted at `/b4`). Orchestrator-driven via `docker exec` — no GPU and no new deps in the pipeline container. Phase-0 VRAM gate PASS 2026-11-27: peak 9,079 MiB (15.4 GB headroom on the 24 GB card) |

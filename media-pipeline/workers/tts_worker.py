@@ -2,7 +2,8 @@
 """XTTS-v2 TTS worker (runs in comfyui container with venv-tts python).
 
 Usage: tts_worker.py --text "..." [--voice trailer|default]
-       [--reference-audio /path.wav] --out /path.wav
+       [--reference-audio /path.wav] [--language en] --out /path.wav
+       Alternatively, use --text-file /path.txt for large narration input.
 
 Voice model (XTTS-v2 is zero-shot cloning; every voice is a reference clip):
   - voice="trailer" (default): deep dramatic voice via zero-shot cloning of a
@@ -16,6 +17,7 @@ speakers_xtts.pth,vocab.json}. Loaded by directory (no download manager / no ToS
 import argparse
 import os
 import subprocess
+from pathlib import Path
 
 MODEL_DIR = "/basedir/models/tts/XTTS-v2"
 VOICES_DIR = "/basedir/models/tts/voices"
@@ -55,11 +57,25 @@ def make_trailer_reference():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--text", required=True)
+    ap.add_argument("--text", required=False)
+    ap.add_argument("--text-file", default=None,
+                    help="read UTF-8 narration from a file instead of argv")
     ap.add_argument("--voice", default="trailer", choices=["trailer", "default"])
     ap.add_argument("--reference-audio", default=None, help="custom 3-10s reference clip")
+    ap.add_argument("--language", default="en", help="XTTS language code (default: en)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.text_file and a.text is not None:
+        ap.error("--text and --text-file are mutually exclusive")
+    if a.text_file:
+        try:
+            text = Path(a.text_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as e:
+            ap.error(f"could not read --text-file: {e}")
+    elif a.text is not None:
+        text = a.text
+    else:
+        ap.error("one of --text or --text-file is required")
 
     model = _load_model()
 
@@ -70,7 +86,7 @@ def main():
     else:
         ref = DEFAULT_REF
 
-    model.tts_to_file(text=a.text, speaker_wav=ref, language="en", file_path=a.out)
+    model.tts_to_file(text=text, speaker_wav=ref, language=a.language, file_path=a.out)
     if not os.path.exists(a.out):
         raise SystemExit(f"output not created: {a.out}")
     print(f"WROTE {a.out}", flush=True)

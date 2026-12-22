@@ -184,6 +184,7 @@ Detailed design docs are in `docs/`:
 - [ComfyUI (Images)](docs/matrix_images_mode.md) — ComfyUI operational guide
 - [ComfyUI Media API](docs/matrix_comfyui_media_api.md) — media pipeline tooling contract (images, video, TTS, music, SFX, upscale, assemble)
 - [Media-Pipeline API](docs/matrix_media_pipeline_api.md) — port 8189 contract: endpoints, job model, queue, VRAM budget, metering (incl. TTS voice library, 2026-09-25)
+- [Book-to-audiobook pipeline](docs/audiobook_pipeline.md) — EPUB/folder/MOBI/PDF intake, resumable chapter narration, and chaptered M4B output
 - [MCP Media Client](media-mcp-client/README.md) — the `mcp_media` MCP server (thor): source of truth is [`mcp/servers/media`](https://github.com/choukalos/homelab-ai-harness/tree/main/mcp/servers/media) in the homelab-ai-harness repo (22 tools, submit-and-poll, voice library, Qwen-Image-2.1 defaults)
 - [Monitoring](docs/matrix_monitoring_health.md) — Health endpoints & metrics
 - [Benchmark redesign](benchmark_todo.md) — workbench quality suite + wrapper design (current); [Benchmark Plan](docs/matrix_benchmark_plan.md) — historical perf-harness design

@@ -74,6 +74,7 @@ MODEL_BY_FLOW = {
     # images / images_edit are resolved per job (qwen21 vs legacy) — see _model_for()
     "shots": "ltxv-2b-0.9.6-distilled",
     "tts": "xtts-v2",
+    "audiobook": "xtts-v2+m4b",
     "music": "ace-step-1.5",
     "sfx": "mmaudio-large-44k-v2",
     "assemble": "ffmpeg",
@@ -231,6 +232,11 @@ def _work_units(jid: str, flow: str, payload: dict, output: dict):
                 raise ValueError("no video dimensions")
             frames = int((m["duration"] or 0) * int(payload.get("fps", 24)))
             return frames * _mp(m["width"], m["height"]), "mpix_frames"
+        if flow == "audiobook":
+            m = _ffprobe_media(output["audiobook"])
+            if not m["duration"]:
+                raise ValueError("no audiobook duration")
+            return m["duration"], "audio_seconds"
         if flow in ("tts", "music", "sfx"):
             m = _ffprobe_media(output["audio"])
             if not m["duration"]:
