@@ -1,0 +1,14 @@
+{
+  "task": "copy_incident_blurb",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 4,
+  "score_norm": 0.75,
+  "reason": "It clearly states the incident is resolved/restored, gives a plain cause, and notes no data loss with one apology, but it adds minor embellishments and says 'container image pull' rather than the specified docker image pull.",
+  "scored_at": "2026-12-20T21:52:33Z"
+}

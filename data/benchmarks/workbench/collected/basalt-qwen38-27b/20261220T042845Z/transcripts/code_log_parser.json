@@ -1,0 +1,26 @@
+{
+  "task_id": "code_log_parser",
+  "domain": "coding",
+  "tier_quick": true,
+  "started_at": "2026-12-20T04:28:52Z",
+  "finished_at": "2026-12-20T04:28:55Z",
+  "duration_s": 2.16,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 155,
+    "completion": 634,
+    "total": 789,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "```python\nimport re\n\n# Regex for nginx combined log format\n# $remote_addr - $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\"\n#\n# Fields:\n# 1. remote_addr: IP address\n# 2. remote_user: username or '-'\n# 3. time_local: timestamp in [ ]\n# 4. request: HTTP request in \" \"\n# 5. status: HTTP status code\n# 6. body_bytes_sent: bytes sent or '-'\n# 7. http_referer: referer in \" \"\n# 8. http_user_agent: user agent in \" \"\n\nLOG_PATTERN = re.compile(\n    r'^(?P<ip>\\S+)\\s+'          # remote_addr\n    r'-\\s+'                      # literal '-'\n    r'(?P<user>\\S+)\\s+'          # remote_user\n    r'\\[(?P<time>[^\\]]+)\\]\\s+'   # time_local in brackets\n    r'\"(?P<request>[^\"]*)\"\\s+'   # request in quotes\n    r'(?P<status>\\d{3})\\s+'      # status code (3 digits)\n    r'(?P<bytes>\\d+|-)\\s+'       # body_bytes_sent\n    r'\"(?P<referer>[^\"]*)\"\\s+'   # http_referer in quotes\n    r'\"(?P<user_agent>[^\"]*)\"\\s*$'  # http_user_agent in quotes\n)\n\n\ndef parse_line(line: str) -> dict | None:\n    \"\"\"\n    Parse an nginx combined-format access log line.\n    \n    Returns a dict with keys: ip, user, time, request, status, bytes, referer, user_agent\n    Returns None for malformed or empty lines.\n    \"\"\"\n    if not line or not line.strip():\n        return None\n    \n    match = LOG_PATTERN.match(line)\n    if not match:\n        return None\n    \n    ip = match.group('ip')\n    user = match.group('user')\n    time_local = match.group('time')\n    request = match.group('request')\n    status = int(match.group('status'))\n    bytes_sent = match.group('bytes')\n    referer = match.group('referer')\n    user_agent = match.group('user_agent')\n    \n    # Map '-' to None for user and bytes\n    if user == '-':\n        user = None\n    if bytes_sent == '-':\n        bytes_sent = None\n    else:\n        bytes_sent = int(bytes_sent)\n    \n    return {\n        'ip': ip,\n        'user': user,\n        'time': time_local,\n        'request': request,\n        'status': status,\n        'bytes': bytes_sent,\n        'referer': referer,\n        'user_agent': user_agent,\n    }\n```",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 6,
+    "total": 6,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

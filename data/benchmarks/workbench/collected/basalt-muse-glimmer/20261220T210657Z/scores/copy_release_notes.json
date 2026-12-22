@@ -1,0 +1,14 @@
+{
+  "task": "copy_release_notes",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "The output accurately mentions all three features (encrypted offsite mirrors, per-folder restore points, 2x faster dedup) without inventing extras, uses a friendly and concrete tone appropriate for homelab self-hosters with no hype words, and is structured as plain-text release notes ending with a clear call to action, all within the 60-120 word limit (~89 words).",
+  "scored_at": "2026-12-20T21:50:52Z"
+}

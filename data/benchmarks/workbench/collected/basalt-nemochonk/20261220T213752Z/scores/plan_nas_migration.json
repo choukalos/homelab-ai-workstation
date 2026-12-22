@@ -1,0 +1,14 @@
+{
+  "task": "plan_nas_migration",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 4,
+  "score_norm": 0.75,
+  "reason": "The plan is complete, LAN-only, and data-safe with verification before cutover and a clear rollback path. It is slightly less than perfect because it does not explicitly take a post-bulk-copy snapshot before the delta and leaves some SMB/rsnapshot/client-cutover steps generic rather than fully turnkey.",
+  "scored_at": "2026-12-20T21:51:35Z"
+}

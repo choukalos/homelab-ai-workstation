@@ -1,0 +1,49 @@
+{
+  "timestamp": "2026-12-20T21:37:18Z",
+  "profile": "experiment-mistral5-nemochonk-95b-mxfp4",
+  "model": "/home/chuck/data/models/basalt/models/Mistral-5-Nano-Preview-MXFP4.basalt",
+  "endpoint": "http://localhost:8001/v1",
+  "category": "all",
+  "variant": "basalt-nemochonk",
+  "candidate": "basalt-nemochonk",
+  "workbench": "/home/chuck/homelab/data/benchmarks/workbench/collected/basalt-nemochonk/20261220T213752Z",
+  "params": {
+    "warmup": 5,
+    "runs": 20,
+    "concurrent": 4,
+    "tokens": 512
+  },
+  "gpu": {
+    "vram_used_before_mb": 52790,
+    "vram_used_after_mb": 52904,
+    "gpu_util_before_pct": 0,
+    "gpu_util_after_pct": 99
+  },
+  "latency": {
+    "ttft_ms_mean": 11.67,
+    "ttft_ms_median": 11.66,
+    "ttft_ms_p95": 13.49,
+    "ttft_ms_min": 9.55,
+    "ttft_ms_max": 13.49,
+    "total_ms_mean": 12.17,
+    "total_ms_median": 12.16,
+    "total_runs": 20
+  },
+  "throughput": {
+    "tokens_per_sec_mean": 4035.93,
+    "tokens_per_sec_median": 4287.11,
+    "tokens_per_sec_min": 2725.5,
+    "tokens_per_sec_max": 5050.76,
+    "target_tokens": 512,
+    "total_runs": 20
+  },
+  "stress": {
+    "concurrent": 4,
+    "rounds": 20,
+    "total_requests": 80,
+    "success": 80,
+    "fail": 0,
+    "avg_time_per_request_s": 0.62,
+    "total_throughput_req_per_s": 32.26
+  }
+}

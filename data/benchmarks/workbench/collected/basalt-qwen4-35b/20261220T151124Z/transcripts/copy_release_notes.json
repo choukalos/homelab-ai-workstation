@@ -1,0 +1,34 @@
+{
+  "task_id": "copy_release_notes",
+  "domain": "copywriting",
+  "tier_quick": true,
+  "started_at": "2026-12-20T15:11:30Z",
+  "finished_at": "2026-12-20T15:11:31Z",
+  "duration_s": 0.37,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 120,
+    "completion": 131,
+    "total": 251,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "NightVault 2.4 is here, and your backups just got a lot smarter. You can now set up encrypted offsite mirrors so a copy of your data lives safely beyond your rack. Per-folder restore points let you roll back a single directory without touching the rest of your NAS. And we've reworked the dedup engine \u2014 it's now roughly twice as fast, which means shorter backup windows and less disk churn. Whether you're protecting family photos or years of project files, this release gives you more control with less effort. Update from the dashboard or pull the latest image, and let us know what you think in the community forum.",
+  "det_score": 1.0,
+  "grading": {
+    "judge": true,
+    "constraint_report": {
+      "constraints_met": 4,
+      "constraints_total": 4
+    }
+  },
+  "judge": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rubric:\n1. Accuracy: mentions encrypted offsite mirrors, per-folder restore points, and 2x faster dedup without inventing features.\n2. Tone: friendly and concrete for homelab self-hosters; no hype.\n3. Structure: reads as release notes, ends with a clear call to action, respects the word limit.\n\nTask constraints given to the candidate:\nWrite user-facing release notes for NightVault 2.4 (a homelab NAS backup tool). New in this release: encrypted offsite mirrors, per-folder restore points, 2x faster dedup. Constraints: 60-120 words; must mention 'encrypted' and 'offsite'; friendly tone; no marketing hype words ('revolutionary', 'game-changing', 'seamless'); end with a call to action. Plain text, no headings.\n\nCandidate output:\nNightVault 2.4 is here, and your backups just got a lot smarter. You can now set up encrypted offsite mirrors so a copy of your data lives safely beyond your rack. Per-folder restore points let you roll back a single directory without touching the rest of your NAS. And we've reworked the dedup engine \u2014 it's now roughly twice as fast, which means shorter backup windows and less disk churn. Whether you're protecting family photos or years of project files, this release gives you more control with less effort. Update from the dashboard or pull the latest image, and let us know what you think in the community forum.\n\nGrade 1-5 per the rubric. Reply with ONLY a JSON object."
+      }
+    ]
+  }
+}

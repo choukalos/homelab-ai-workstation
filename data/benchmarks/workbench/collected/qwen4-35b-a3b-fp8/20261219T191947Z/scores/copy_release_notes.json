@@ -1,0 +1,14 @@
+{
+  "task": "copy_release_notes",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T03:44:10Z"
+  },
+  "score_raw": 3,
+  "score_norm": 0.5,
+  "reason": "It meets the tone, structure, and word-limit requirements and mentions the required features, but it invents unsupported details such as a rebuilt dedup engine and an offsite mirror wizard.",
+  "scored_at": "2026-12-20T03:44:20Z"
+}

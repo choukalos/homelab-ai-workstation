@@ -1,0 +1,34 @@
+{
+  "task_id": "copy_incident_blurb",
+  "domain": "copywriting",
+  "tier_quick": false,
+  "started_at": "2026-12-20T15:11:31Z",
+  "finished_at": "2026-12-20T15:11:31Z",
+  "duration_s": 0.2,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 128,
+    "completion": 60,
+    "total": 188,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "Media pipeline status: Resolved. The pipeline was unavailable for approximately 40 minutes after a container image pull failed, blocking media processing. The issue has been identified and corrected, and the pipeline is now fully restored. No data was lost during the outage. We apologize for any inconvenience caused.",
+  "det_score": 1.0,
+  "grading": {
+    "judge": true,
+    "constraint_report": {
+      "constraints_met": 4,
+      "constraints_total": 4
+    }
+  },
+  "judge": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rubric:\n1. Accuracy: states restoration, the docker image pull cause, and no-data-lost without embellishment.\n2. Clarity: a non-technical reader understands what happened in one read.\n3. Tone: calm, factual status-page voice; no hedging or over-apology.\n\nTask constraints given to the candidate:\nWrite a short status-page update (max 80 words, plain text) for this incident: the media pipeline was down 40 minutes because a docker image pull failed; it is fully restored; no data lost. Constraints: must state current status ('restored' or 'resolved'), must give the cause in one plain sentence, must NOT use the words 'unfortunately', 'due to unforeseen circumstances', or apologize more than once. No jargon like 'k8s' or 'orchestration'.\n\nCandidate output:\nMedia pipeline status: Resolved. The pipeline was unavailable for approximately 40 minutes after a container image pull failed, blocking media processing. The issue has been identified and corrected, and the pipeline is now fully restored. No data was lost during the outage. We apologize for any inconvenience caused.\n\nGrade 1-5 per the rubric. Reply with ONLY a JSON object."
+      }
+    ]
+  }
+}

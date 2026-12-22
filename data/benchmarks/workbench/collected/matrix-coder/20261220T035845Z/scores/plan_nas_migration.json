@@ -1,0 +1,14 @@
+{
+  "task": "plan_nas_migration",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T04:04:11Z"
+  },
+  "score_raw": 3,
+  "score_norm": 0.5,
+  "reason": "The plan is mostly complete, LAN-only, and actionable, but it has data-safety flaws: it uses --delete before final verification, places snapshot setup after the delta sync rather than before, and gives only an implicit rollback path by keeping the old NAS powered on.",
+  "scored_at": "2026-12-20T04:05:34Z"
+}

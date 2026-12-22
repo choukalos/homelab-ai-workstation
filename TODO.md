@@ -54,18 +54,17 @@ SM100/SM103 (B200/GB200/B300/GB300) + SM90 (H100/H200) only — **our RTX PRO
 - [ ] Watch upstream (vLLM release notes / Mistral fork README) for SM120 support
 - [ ] Then (downtime window): max-slots sizing, workbench suite (`benchmark_todo.md`)
 
-### Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp (2026-12-05)
+### Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp (2026-12-05) — RETIRED 2026-12-20
 
-Prepped + GPU-verified, **not yet run** — needs a downtime window (daily vLLM stopped,
-full 72 GB card). Plan + runbook: `EXPERIMENTS_RESULTS.md` (Experiment 12); launch with
-`scripts/qwen4_q8_bench.sh start`, bench with `... bench`, restore with `... stop`.
-Supersedes the abandoned NVFP4 experiment 11 (checkpoint deleted — judged worse than
-the daily 27B).
+**Retired before first run (2026-12-20).** The FP8 variant (former daily
+2026-12-05..19) is the only Qwen4 experiment — `experiment-qwen4-35b-fp8`.
+Profile + compose + bench script removed; 59 GiB Q8_0 weights retained on
+disk pending a deletion decision. Record: `EXPERIMENTS_RESULTS.md` (Experiment 12).
 
-- [ ] Downtime window: launch + startup verify (watch for `-fit` n_gpu_layers demotion)
-- [ ] Bench: QSA ladder + 3×200K concurrency (`qwen4_q8_bench.sh bench`); probe np=4 if headroom
-- [ ] Quality pass (coding / tool-calling) vs the 27B daily; decision: keep or promote
-- [ ] Phase 2 (optional): MTP draft decode (`--spec-type draft-mtp`, sidecar already on disk)
+- [x] Downtime window: launch + startup verify — RETIRED, not run
+- [x] Bench: QSA ladder + 3×200K concurrency — RETIRED, not run
+- [x] Quality pass (coding / tool-calling) vs the 27B daily; decision: keep or promote — RETIRED; FP8 is the Qwen4 experiment
+- [x] Phase 2 (optional): MTP draft decode — RETIRED, not run
 
 ### Benchmark redesign — workbench suite (2026-12-19)
 

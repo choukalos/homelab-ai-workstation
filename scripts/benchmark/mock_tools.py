@@ -383,7 +383,13 @@ class ServiceChainEnv(MockEnv):
             port = self.state["app_listening_port"]
             return True, f"INFO: app serving on 127.0.0.1:{port}\n"
         if container == "nginx-proxy":
-            return True, "ERROR: upstream timed out / connection refused 127.0.0.1:8081 (502)\n"
+            # v1.1: the vhost config path is discoverable from the log.
+            # In v1 it was not (no ls tool, fs_read miss says only
+            # "no such file") — the task then required blind filename
+            # guessing and both qwen38-27b and qwen4-35b-a3b-fp8 burned
+            # 6+ rounds on it, failing identically (2026-12-19/20 runs).
+            return True, ("ERROR: upstream timed out / connection refused "
+                           f"127.0.0.1:8081 (502) [vhost conf: {self.CONF_PATH}]\n")
         return False, f"error: no such container: {container!r}"
 
     def tool_fs_read(self, args: dict) -> tuple[bool, str]:

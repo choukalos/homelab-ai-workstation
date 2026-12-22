@@ -1,0 +1,49 @@
+{
+  "timestamp": "2026-12-20T04:31:42Z",
+  "profile": "matrix-coder",
+  "model": "unsloth/Qwen3.8-27B-NVFP4",
+  "endpoint": "http://localhost:8001/v1",
+  "category": "all",
+  "variant": "basalt-q4",
+  "candidate": "basalt-qwen4-35b",
+  "workbench": "/home/chuck/homelab/data/benchmarks/workbench/collected/basalt-qwen4-35b/20261220T043249Z",
+  "params": {
+    "warmup": 5,
+    "runs": 20,
+    "concurrent": 4,
+    "tokens": 512
+  },
+  "gpu": {
+    "vram_used_before_mb": 19070,
+    "vram_used_after_mb": 19542,
+    "gpu_util_before_pct": 0,
+    "gpu_util_after_pct": 100
+  },
+  "latency": {
+    "ttft_ms_mean": 25.15,
+    "ttft_ms_median": 24.88,
+    "ttft_ms_p95": 30.83,
+    "ttft_ms_min": 24.26,
+    "ttft_ms_max": 30.83,
+    "total_ms_mean": 25.66,
+    "total_ms_median": 25.38,
+    "total_runs": 20
+  },
+  "throughput": {
+    "tokens_per_sec_mean": 3325.89,
+    "tokens_per_sec_median": 3246.05,
+    "tokens_per_sec_min": 3087.12,
+    "tokens_per_sec_max": 3922.88,
+    "target_tokens": 512,
+    "total_runs": 20
+  },
+  "stress": {
+    "concurrent": 4,
+    "rounds": 20,
+    "total_requests": 80,
+    "success": 80,
+    "fail": 0,
+    "avg_time_per_request_s": 0.945,
+    "total_throughput_req_per_s": 21.15
+  }
+}

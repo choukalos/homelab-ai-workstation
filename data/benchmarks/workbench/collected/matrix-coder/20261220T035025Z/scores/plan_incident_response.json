@@ -1,0 +1,14 @@
+{
+  "task": "plan_incident_response",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T04:04:11Z"
+  },
+  "score_raw": 4,
+  "score_norm": 0.75,
+  "reason": "The plan is well-ordered, concrete, and explicitly non-destructive, covering triage, safe fixes, verification, and prevention for restic/USB. Minor flaws include a confusing retention-policy statement and slightly imprecise restic copy/repair guidance.",
+  "scored_at": "2026-12-20T04:04:52Z"
+}

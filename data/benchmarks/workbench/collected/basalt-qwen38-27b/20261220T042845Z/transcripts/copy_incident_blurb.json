@@ -1,0 +1,34 @@
+{
+  "task_id": "copy_incident_blurb",
+  "domain": "copywriting",
+  "tier_quick": false,
+  "started_at": "2026-12-20T04:28:57Z",
+  "finished_at": "2026-12-20T04:28:57Z",
+  "duration_s": 0.37,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 117,
+    "completion": 41,
+    "total": 158,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "Status: Restored.\n\nThe media pipeline is fully operational. The 40-minute outage occurred because a required software image failed to download. No data was lost. We apologize for the inconvenience.",
+  "det_score": 1.0,
+  "grading": {
+    "judge": true,
+    "constraint_report": {
+      "constraints_met": 4,
+      "constraints_total": 4
+    }
+  },
+  "judge": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rubric:\n1. Accuracy: states restoration, the docker image pull cause, and no-data-lost without embellishment.\n2. Clarity: a non-technical reader understands what happened in one read.\n3. Tone: calm, factual status-page voice; no hedging or over-apology.\n\nTask constraints given to the candidate:\nWrite a short status-page update (max 80 words, plain text) for this incident: the media pipeline was down 40 minutes because a docker image pull failed; it is fully restored; no data lost. Constraints: must state current status ('restored' or 'resolved'), must give the cause in one plain sentence, must NOT use the words 'unfortunately', 'due to unforeseen circumstances', or apologize more than once. No jargon like 'k8s' or 'orchestration'.\n\nCandidate output:\nStatus: Restored.\n\nThe media pipeline is fully operational. The 40-minute outage occurred because a required software image failed to download. No data was lost. We apologize for the inconvenience.\n\nGrade 1-5 per the rubric. Reply with ONLY a JSON object."
+      }
+    ]
+  }
+}

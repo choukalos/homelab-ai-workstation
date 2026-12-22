@@ -1,0 +1,14 @@
+{
+  "task": "plan_nas_migration",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T03:44:10Z"
+  },
+  "score_raw": 3,
+  "score_norm": 0.5,
+  "reason": "The plan is concrete, LAN-only, and covers preflight, verification, and client cutover, but it lacks an explicit rollback procedure and uses --delete before final verification, weakening the data-safe ordering requirement.",
+  "scored_at": "2026-12-20T03:44:36Z"
+}

@@ -1,0 +1,26 @@
+{
+  "task_id": "code_bugfix",
+  "domain": "coding",
+  "tier_quick": false,
+  "started_at": "2026-12-20T15:11:29Z",
+  "finished_at": "2026-12-20T15:11:30Z",
+  "duration_s": 0.39,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 185,
+    "completion": 227,
+    "total": 412,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "```python\ndef slugify(text):\n    import unicodedata\n    # Normalize unicode to decomposed form, then strip combining characters (accents)\n    nfd = unicodedata.normalize('NFD', text)\n    ascii_text = ''.join(c for c in nfd if unicodedata.category(c) != 'Mn')\n    # Replace any non-alphanumeric character with a hyphen\n    result = []\n    for c in ascii_text:\n        if c.isalnum():\n            result.append(c.lower())\n        else:\n            result.append('-')\n    # Collapse runs of hyphens into a single hyphen\n    slug = ''\n    prev_hyphen = False\n    for c in result:\n        if c == '-':\n            if not prev_hyphen:\n                slug += '-'\n            prev_hyphen = True\n        else:\n            slug += c\n            prev_hyphen = False\n    # Strip leading/trailing hyphens\n    slug = slug.strip('-')\n    return slug\n```",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 7,
+    "total": 7,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

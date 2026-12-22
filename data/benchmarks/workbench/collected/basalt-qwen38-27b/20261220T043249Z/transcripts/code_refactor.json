@@ -1,0 +1,26 @@
+{
+  "task_id": "code_refactor",
+  "domain": "coding",
+  "tier_quick": false,
+  "started_at": "2026-12-20T04:32:58Z",
+  "finished_at": "2026-12-20T04:32:59Z",
+  "duration_s": 0.37,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 313,
+    "completion": 113,
+    "total": 426,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "```python\nimport re\n\ndef parse_duration(text):\n    m = re.match(r'^(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?$', text)\n    if not m or not any(m.groups()):\n        raise ValueError(f'bad duration: {text!r}')\n    h, mn, s = (int(g) if g else 0 for g in m.groups())\n    return h * 3600 + mn * 60 + s\n```",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 4,
+    "total": 4,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

@@ -1,0 +1,26 @@
+{
+  "task_id": "code_refactor",
+  "domain": "coding",
+  "tier_quick": false,
+  "started_at": "2026-12-20T15:11:30Z",
+  "finished_at": "2026-12-20T15:11:30Z",
+  "duration_s": 0.44,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 324,
+    "completion": 235,
+    "total": 559,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "```python\nimport re\n\ndef parse_duration(text):\n    m = re.fullmatch(r'(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?', text)\n    if not m or not any(m.groups()):\n        raise ValueError(f'bad duration: {text!r}')\n    return sum(int(v) * f for v, f in zip(m.groups(), (3600, 60, 1)) if v)\n```\n\n**What changed:**\n\n- Replaced the manual `re.match` + `$` anchor with `re.fullmatch` (cleaner anchoring).\n- Eliminated the three repetitive `int(m.group(n)) if m.group(n) else 0` lines and the three `total +=` lines.\n- Collapsed everything into a single `sum()` over `zip(m.groups(), (3600, 60, 1))`, skipping `None` groups with the `if v` guard.\n- Behaviour and public API are identical: same return values, same `ValueError` on bad input.",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 4,
+    "total": 4,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

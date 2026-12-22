@@ -1,0 +1,14 @@
+{
+  "task": "copy_release_notes",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "The candidate accurately mentions all required features, uses a friendly concrete tone without hype, and ends with a clear call to action within the word limit.",
+  "scored_at": "2026-12-20T21:51:14Z"
+}

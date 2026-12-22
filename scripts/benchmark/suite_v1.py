@@ -48,7 +48,11 @@ from .mock_tools import (
     SystemctlEnv,
 )
 
-SUITE_VERSION = "v1"
+SUITE_VERSION = "v1.1"  # v1.1 (2026-12-20): devops_service_chain nginx log now
+                        # names the vhost config path — v1 required blind
+                        # filename guessing (no ls tool, silent fs_read miss),
+                        # which both qwen38 and qwen4 failed identically.
+                        # Scores are comparable within a suite_version only.
 
 # Domain weights must match workbench_score.py DOMAIN_WEIGHTS.
 DOMAIN_WEIGHTS = {"devops": 0.25, "coding": 0.30, "copywriting": 0.20, "planning": 0.25}

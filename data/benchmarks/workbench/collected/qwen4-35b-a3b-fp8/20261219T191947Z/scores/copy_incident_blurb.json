@@ -1,0 +1,14 @@
+{
+  "task": "copy_incident_blurb",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T03:44:10Z"
+  },
+  "score_raw": 3,
+  "score_norm": 0.5,
+  "reason": "It states restoration, cause, and no data loss in a calm tone, but uses the technical phrase \u201ccontainer image pull\u201d rather than a plain docker image pull cause, slightly reducing clarity and exact accuracy.",
+  "scored_at": "2026-12-20T03:44:21Z"
+}

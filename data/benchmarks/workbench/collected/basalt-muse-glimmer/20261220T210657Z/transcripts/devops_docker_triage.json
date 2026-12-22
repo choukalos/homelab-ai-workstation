@@ -1,0 +1,45 @@
+{
+  "task_id": "devops_docker_triage",
+  "domain": "devops",
+  "tier_quick": true,
+  "started_at": "2026-12-20T21:06:57Z",
+  "finished_at": "2026-12-20T21:06:58Z",
+  "duration_s": 1.61,
+  "requests": 3,
+  "retries": 0,
+  "tokens": {
+    "prompt": 2874,
+    "completion": 404,
+    "total": 3278,
+    "reasoning": 103
+  },
+  "error": null,
+  "final_output": "**Crash-looping container: `radarr`**\n\n`docker_ps` showed:\n- `jellyfin`, `sonarr`, `plex`: Up 3 days\n- `radarr`: `Restarting (137) 12 seconds ago`\n\n`docker_logs radarr`:\n```\nINFO: starting radarr 5.15\nERROR: database layer: opening /config/radarr.db\nkernel: oom-kill: task killed, signal=9 (exit 137)\n```\n\n**Root cause:** Out-of-memory (OOM) kill \u2014 the kernel sent SIGKILL (exit 137) to Radarr while it was starting / opening its database at `/config/radarr.db`, causing it to crash-loop.",
+  "det_score": 1.0,
+  "grading": {
+    "completion": 1.0,
+    "call_economy": 1.0,
+    "json_validity": 1.0,
+    "calls": 2,
+    "malformed": 0,
+    "rejected": 0
+  },
+  "judge": null,
+  "tool_trace": [
+    {
+      "name": "docker_ps",
+      "arguments": {},
+      "ok": true,
+      "malformed": false
+    },
+    {
+      "name": "docker_logs",
+      "arguments": {
+        "container": "radarr",
+        "tail": 50
+      },
+      "ok": true,
+      "malformed": false
+    }
+  ]
+}

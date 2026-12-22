@@ -1,0 +1,14 @@
+{
+  "task": "plan_nas_migration",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 4,
+  "score_norm": 0.75,
+  "reason": "The plan is concrete, LAN-only, and covers preflight, verification, client cutover, and a soak/rollback path, but it places snapshot migration after the delta/verification passes and gives only an implicit rather than explicit rollback procedure.",
+  "scored_at": "2026-12-20T21:52:45Z"
+}

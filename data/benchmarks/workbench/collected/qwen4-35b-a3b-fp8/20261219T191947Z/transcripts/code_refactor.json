@@ -1,0 +1,26 @@
+{
+  "task_id": "code_refactor",
+  "domain": "coding",
+  "tier_quick": false,
+  "started_at": "2026-12-19T19:20:03Z",
+  "finished_at": "2026-12-19T19:20:06Z",
+  "duration_s": 2.09,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 324,
+    "completion": 303,
+    "total": 627,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "```python\nimport re\n\ndef parse_duration(text):\n    units = {'h': 3600, 'm': 60, 's': 1}\n    parts = re.findall(r'(\\d+)([hms])', text)\n    if not parts or ''.join(d + u for d, u in parts) != text:\n        raise ValueError(f'bad duration: {text!r}')\n    return sum(int(num) * units[unit] for num, unit in parts)\n```\n\n**Key changes:**\n\n- **Single regex** `r'(\\d+)([hms])'` finds all number+unit pairs instead of three separate optional groups.\n- **Full-string validation** by reconstructing the input from matched parts and comparing \u2014 catches `'abc'`, `'1x'`, `''`, `'h'`, and anything else that doesn't perfectly match the `(\\d+[hms])+` pattern.\n- **DRY summation** via a `units` dict and a single `sum()` comprehension, eliminating the repetitive `if group else 0` / `total +=` boilerplate.\n- Behaviour is identical: `'1h30m'` \u2192 5400, `'10s'` \u2192 10, `'1h30m15s'` \u2192 5415, and `ValueError` on all bad inputs.",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 4,
+    "total": 4,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

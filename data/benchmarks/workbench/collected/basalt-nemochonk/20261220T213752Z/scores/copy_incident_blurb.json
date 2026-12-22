@@ -1,0 +1,14 @@
+{
+  "task": "copy_incident_blurb",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "It accurately states the restored status, the Docker image pull cause, and no data loss in a calm, factual tone. The wording is clear and concise for a non-technical reader.",
+  "scored_at": "2026-12-20T21:51:20Z"
+}

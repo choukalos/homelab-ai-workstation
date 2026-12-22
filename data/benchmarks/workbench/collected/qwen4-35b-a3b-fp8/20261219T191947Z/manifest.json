@@ -1,0 +1,77 @@
+{
+  "candidate": "qwen4-35b-a3b-fp8",
+  "suite_version": "v1",
+  "tier": "full",
+  "engine": {
+    "endpoint": "http://localhost:8000/v1",
+    "model": "qwen38-27b",
+    "thinking": false,
+    "harness": "workbench_collect"
+  },
+  "collected_at": "2026-12-19T19:19:49Z",
+  "updated_at": "2026-12-19T19:20:36Z",
+  "tasks": {
+    "devops_docker_triage": {
+      "domain": "devops",
+      "judge": false,
+      "det_score": 1.0
+    },
+    "devops_systemctl_restart": {
+      "domain": "devops",
+      "judge": false,
+      "det_score": 1.0
+    },
+    "devops_compose_edit": {
+      "domain": "devops",
+      "judge": false,
+      "det_score": 1.0
+    },
+    "devops_disk_forensics": {
+      "domain": "devops",
+      "judge": false,
+      "det_score": 0.95
+    },
+    "devops_service_chain": {
+      "domain": "devops",
+      "judge": false,
+      "det_score": 0.0
+    },
+    "code_log_parser": {
+      "domain": "coding",
+      "judge": false,
+      "det_score": 1.0
+    },
+    "code_bugfix": {
+      "domain": "coding",
+      "judge": false,
+      "det_score": 1.0
+    },
+    "code_refactor": {
+      "domain": "coding",
+      "judge": false,
+      "det_score": 1.0
+    },
+    "copy_release_notes": {
+      "domain": "copywriting",
+      "judge": true
+    },
+    "copy_incident_blurb": {
+      "domain": "copywriting",
+      "judge": true
+    },
+    "plan_nas_migration": {
+      "domain": "planning",
+      "judge": true
+    },
+    "plan_incident_response": {
+      "domain": "planning",
+      "judge": true
+    }
+  },
+  "summary": {
+    "tasks_planned": 12,
+    "tasks_completed": 11,
+    "tasks_failed": 1,
+    "duration_s": 48.6
+  }
+}

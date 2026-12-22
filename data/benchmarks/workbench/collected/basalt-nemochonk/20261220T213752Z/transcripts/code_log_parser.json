@@ -1,0 +1,26 @@
+{
+  "task_id": "code_log_parser",
+  "domain": "coding",
+  "tier_quick": true,
+  "started_at": "2026-12-20T21:37:59Z",
+  "finished_at": "2026-12-20T21:38:06Z",
+  "duration_s": 6.47,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 156,
+    "completion": 1820,
+    "total": 1976,
+    "reasoning": 1484
+  },
+  "error": null,
+  "final_output": "```python\nimport re\n\n\n_LINE_RE = re.compile(\n    r'(?P<ip>\\S+)\\s+-\\s+(?P<user>\\S+)\\s+'\n    r'\\[(?P<time>[^\\]\\r\\n]+)\\]\\s+'\n    r'\"(?P<request>(?:\\\\.|[^\"\\\\])*)\"\\s+'\n    r'(?P<status>\\d+)\\s+'\n    r'(?P<bytes>\\d+|-)\\s+'\n    r'\"(?P<referer>(?:\\\\.|[^\"\\\\])*)\"\\s+'\n    r'\"(?P<user_agent>(?:\\\\.|[^\"\\\\])*)\"'\n)\n\n\ndef parse_line(line: str) -> dict | None:\n    \"\"\"Parse an nginx combined-format access-log line.\"\"\"\n    if not line or not line.strip():\n        return None\n\n    match = _LINE_RE.fullmatch(line.strip())\n    if match is None:\n        return None\n\n    fields = match.groupdict()\n    fields[\"status\"] = int(fields[\"status\"])\n    fields[\"user\"] = None if fields[\"user\"] == \"-\" else fields[\"user\"]\n    fields[\"bytes\"] = None if fields[\"bytes\"] == \"-\" else int(fields[\"bytes\"])\n\n    return {\n        \"ip\": fields[\"ip\"],\n        \"user\": fields[\"user\"],\n        \"time\": fields[\"time\"],\n        \"request\": fields[\"request\"],\n        \"status\": fields[\"status\"],\n        \"bytes\": fields[\"bytes\"],\n        \"referer\": fields[\"referer\"],\n        \"user_agent\": fields[\"user_agent\"],\n    }\n```",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 6,
+    "total": 6,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

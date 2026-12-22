@@ -1,0 +1,34 @@
+{
+  "task_id": "copy_release_notes",
+  "domain": "copywriting",
+  "tier_quick": true,
+  "started_at": "2026-12-20T21:07:11Z",
+  "finished_at": "2026-12-20T21:07:12Z",
+  "duration_s": 1.3,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 247,
+    "completion": 555,
+    "total": 802,
+    "reasoning": 434
+  },
+  "error": null,
+  "final_output": "NightVault 2.4 is here, and it's packed with handy improvements for your homelab backups. You can now create encrypted offsite mirrors, so a copy of your data lives safely away from home. Per-folder restore points make it easier to roll back just one folder without touching everything else. And dedup is now 2x faster, which means quicker backups and less waiting around. We hope these updates make your backup routine feel a little simpler and more flexible. Give 2.4 a try today and let us know what you think!",
+  "det_score": 1.0,
+  "grading": {
+    "judge": true,
+    "constraint_report": {
+      "constraints_met": 4,
+      "constraints_total": 4
+    }
+  },
+  "judge": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rubric:\n1. Accuracy: mentions encrypted offsite mirrors, per-folder restore points, and 2x faster dedup without inventing features.\n2. Tone: friendly and concrete for homelab self-hosters; no hype.\n3. Structure: reads as release notes, ends with a clear call to action, respects the word limit.\n\nTask constraints given to the candidate:\nWrite user-facing release notes for NightVault 2.4 (a homelab NAS backup tool). New in this release: encrypted offsite mirrors, per-folder restore points, 2x faster dedup. Constraints: 60-120 words; must mention 'encrypted' and 'offsite'; friendly tone; no marketing hype words ('revolutionary', 'game-changing', 'seamless'); end with a call to action. Plain text, no headings.\n\nCandidate output:\nNightVault 2.4 is here, and it's packed with handy improvements for your homelab backups. You can now create encrypted offsite mirrors, so a copy of your data lives safely away from home. Per-folder restore points make it easier to roll back just one folder without touching everything else. And dedup is now 2x faster, which means quicker backups and less waiting around. We hope these updates make your backup routine feel a little simpler and more flexible. Give 2.4 a try today and let us know what you think!\n\nGrade 1-5 per the rubric. Reply with ONLY a JSON object."
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "task": "copy_release_notes",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T04:04:11Z"
+  },
+  "score_raw": 4,
+  "score_norm": 0.75,
+  "reason": "It meets the tone, structure, word limit, and required feature mentions, but slightly overstates the dedup benefit by implying backups take up less space, which was not specified.",
+  "scored_at": "2026-12-20T04:05:08Z"
+}

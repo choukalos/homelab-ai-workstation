@@ -1,0 +1,62 @@
+# experiment-qwen4-35b-fp8 — Qwen4-35B-A3B FP8 · vLLM qwen4 image
+# Status: DEMOTED FROM DAILY 2026-12-19 — ran ungated as daily 2026-12-05..19
+# (user swap, commit fcc9fd0); 27B NVFP4 daily restored. Chuck's rule: no
+# promotion without a benchmark run. Pre-demotion evidence: full workbench
+# suite v1 run (data/benchmarks/workbench/collected/qwen4-35b-a3b-fp8/).
+#
+# Candidate: Qwen/Qwen4-35B-A3B-FP8 (official FP8 checkpoint, local
+# /data/models/qwen4-35b-a3b-fp8, 57 GB dir; 39.7 GB GPU weights + 20.5 GB
+# PLE n-gram table offloaded to pinned host RAM). MoE 35B-A3B + hybrid GDN +
+# QSA; MTP-3 speculative decoding; native NVFP4 KV (SM120).
+#
+# PORT 8128, own container (qwen4-fp8) — needs the FULL 72 GB card (daily
+# stopped) for the 0.95 mem-util config; do not run alongside the daily.
+
+name: experiment-qwen4-35b-fp8
+alias: matrix-coder
+backend: vllm
+status: ready
+
+model:
+  path: /home/chuck/data/models/qwen4-35b-a3b-fp8
+  quantization: FP8 (official checkpoint; NVFP4 KV cache)
+  format: safetensors
+  expected_vram: ~39.7 GiB weights + NVFP4 KV (0.95 mem-util config) + host-RAM PLE table
+  parameters: 35B MoE (3B active) + 20B n-gram embedding
+  context: 262144
+  vision: true
+
+launch:
+  container: qwen4-fp8
+  image: vllm/vllm-openai:qwen4
+  compose: compose/experiments/qwen4-35b-fp8.yml
+  restart: "no"
+  port: 8128
+  volumes:
+    - /home/chuck/data/models:/data/models
+    - /home/chuck/homelab/scripts/templates:/templates:ro
+  env:
+    HF_HOME: /data/models
+    HF_XET_HIGH_PERFORMANCE: "1"
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    VLLM_USE_RUST_FRONTEND: "1"
+  args:
+    --model: /data/models/qwen4-35b-a3b-fp8
+    --served-model-name: qwen4-35b-a3b-fp8
+    --port: 8128
+    --max-model-len: 262144
+    --max-num-seqs: 5
+    --kv-cache-dtype: nvfp4
+
+health:
+  endpoint: http://localhost:8128/v1/models
+  expected_model_name: qwen4-35b-a3b-fp8
+
+compatible_modes:
+  - experiment
+
+notes:
+  - Full flag rationale: git show fcc9fd0:compose/qwen-coder.yml (daily-era header)
+  - Bench: ./scripts/benchmark.sh --profile experiment-qwen4-35b-fp8 --endpoint http://localhost:8128/v1 --variant <tag>
+  - Quality: scripts/workbench_collect.py --endpoint http://localhost:8128/v1 --candidate qwen4-35b-a3b-fp8
+  - Daily (qwen38) must be stopped for the run — 0.95 mem-util needs the full card

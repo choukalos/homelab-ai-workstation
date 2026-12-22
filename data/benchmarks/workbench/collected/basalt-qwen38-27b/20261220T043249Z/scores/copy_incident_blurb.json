@@ -1,0 +1,14 @@
+{
+  "task": "copy_incident_blurb",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "The update clearly states restored status, gives a plain cause for the outage, confirms no data loss, and uses a calm factual tone with only one apology.",
+  "scored_at": "2026-12-20T21:52:09Z"
+}

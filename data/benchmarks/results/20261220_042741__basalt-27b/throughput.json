@@ -1,0 +1,8 @@
+{
+  "tokens_per_sec_mean": 3475.17,
+  "tokens_per_sec_median": 3394.57,
+  "tokens_per_sec_min": 3087.5,
+  "tokens_per_sec_max": 4160.35,
+  "target_tokens": 512,
+  "total_runs": 20
+}

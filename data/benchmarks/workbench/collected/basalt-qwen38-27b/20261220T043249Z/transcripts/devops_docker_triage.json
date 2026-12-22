@@ -1,0 +1,44 @@
+{
+  "task_id": "devops_docker_triage",
+  "domain": "devops",
+  "tier_quick": true,
+  "started_at": "2026-12-20T04:32:49Z",
+  "finished_at": "2026-12-20T04:32:50Z",
+  "duration_s": 1.46,
+  "requests": 3,
+  "retries": 0,
+  "tokens": {
+    "prompt": 1606,
+    "completion": 194,
+    "total": 1800,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "**Root cause:** The `radarr` container is crash-looping. Its logs show it fails to open its database at `/config/radarr.db`, and the kernel OOM-killer terminates the process (signal 9 \u2192 exit 137). So Radarr is being OOM-killed while trying to start \u2014 the container keeps restarting (status: `Restarting (137)`).\n\n**Fix:** Give the container more memory (e.g., raise the `--memory` limit / compose `mem_limit`) and/or free up host RAM, then restart `radarr`. If the DB is corrupt or the `/config` volume is mis-mounted, also verify the volume is attached and the DB file is intact.",
+  "det_score": 1.0,
+  "grading": {
+    "completion": 1.0,
+    "call_economy": 1.0,
+    "json_validity": 1.0,
+    "calls": 2,
+    "malformed": 0,
+    "rejected": 0
+  },
+  "judge": null,
+  "tool_trace": [
+    {
+      "name": "docker_ps",
+      "arguments": {},
+      "ok": true,
+      "malformed": false
+    },
+    {
+      "name": "docker_logs",
+      "arguments": {
+        "container": "radarr"
+      },
+      "ok": true,
+      "malformed": false
+    }
+  ]
+}

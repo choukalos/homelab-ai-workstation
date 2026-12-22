@@ -100,19 +100,21 @@ Named experiments are defined by a YAML profile and a Docker Compose file:
 
 | Profile | Model | VRAM | Notes |
 |---|---|---|---|
-| `experiment-qwen4-35b-q8` | Qwen4-35B-A3B Q8_0 GGUF | full 72 GB GPU 0 | **Experiment 12 — READY 2026-12-05, not yet run.** llama.cpp b13019 (qwen4exp), 3 slots × 200K on port 8127. Supersedes the abandoned NVFP4 experiment 11 (checkpoint deleted — judged worse than the daily). Run via `scripts/qwen4_q8_bench.sh`. |
-| *(none else — 2026-12-05)* | — | — | The Qwen3.8-Flash-Next candidate (Experiments 7/8/10) was **closed 2026-11-29 without promotion** (VRAM wall on the 72 GB card; needs the 128 GB RAM upgrade — revisit then; ~175 GB QNF weights retained). The bumped 27B NVFP4 daily (0.95/seqs5/256K) stays. |
+| `experiment-qwen4-35b-fp8` | Qwen4-35B-A3B FP8 (official) | full 72 GB GPU 0 | **Former daily 2026-12-05..19, demoted 2026-12-19** (ungated — no benchmark run). vLLM qwen4 image, port 8128, `--endpoint` auto-resolved by `benchmark.sh`. THE only Qwen4 experiment (Q8 variant retired 2026-12-20, never run). |
+| `experiment-muse-glimmer-30b-nvfp4` | Muse-Glimmer-1.5-30B-NVFP4 | ~19 GiB | **PARKED (Experiment 13)** — listing placeholder, no compose; vLLM support = draft PR. Basalt trial first (Experiment 15). |
+| `experiment-mistral5-nemochonk-95b-mxfp4` | Mistral 5 Nano / NemoChonk 95B-A7B | ~58 GiB + host/SSD expert tiering | **PROMOTED to the production daily 2026-12-21** through `matrix-main` / Basalt; the experiment profile remains as the candidate record. |
+| *(none else — 2026-12-20)* | — | — | Qwen4 Q8_0 GGUF (Experiment 12) **retired 2026-12-20, never run** — profile + compose + bench script removed; 59 GiB weights retained on disk. The Qwen3.8-Flash-Next candidate (Experiments 7/8/10) was **closed 2026-11-29 without promotion** (VRAM wall on the 72 GB card; needs the 128 GB RAM upgrade — revisit then; ~175 GB QNF weights retained). The bumped 27B NVFP4 daily (0.95/seqs5/256K) stays. |
 
 > **Note:** The `--profile` flag lets you jump between experiments without rolling back to production. Use `mode rollback` to return to the previous production mode.
 
-> **Removed profiles:** Nemotron-3-Nano (Mamba-2/Transformer not vLLM-compatible) and Qwen3-Next NVFP4 (TensorRT-LLM-only format) were removed during compatibility research. **2026-09-27:** all remaining round-1/Qwen3.8-round experiment profiles + compose files removed (results in EXPERIMENTS_RESULTS.md); experiments 3 & 6 dropped (old models), 4 & 5 superseded by Qwen3.8. **2026-11-29:** the Flash-Next candidate (Experiments 7/8/10) closed without promotion — its compose files + profiles removed; the `experiment.yaml` template remains. **2026-12-05:** the Qwen4 NVFP4 experiment 11 (never run, judged worse than the daily) closed — checkpoint + compose + profile + prep script removed; superseded by `experiment-qwen4-35b-q8` (Experiment 12).
+> **Removed profiles:** Nemotron-3-Nano (Mamba-2/Transformer not vLLM-compatible) and Qwen3-Next NVFP4 (TensorRT-LLM-only format) were removed during compatibility research. **2026-09-27:** all remaining round-1/Qwen3.8-round experiment profiles + compose files removed (results in EXPERIMENTS_RESULTS.md); experiments 3 & 6 dropped (old models), 4 & 5 superseded by Qwen3.8. **2026-11-29:** the Flash-Next candidate (Experiments 7/8/10) closed without promotion — its compose files + profiles removed; the `experiment.yaml` template remains. **2026-12-05:** the Qwen4 NVFP4 experiment 11 (never run, judged worse than the daily) closed — checkpoint + compose + profile + prep script removed; superseded by `experiment-qwen4-35b-q8` (Experiment 12). **2026-12-19:** the Qwen4 FP8 daily (2026-12-05..19) demoted — 27B NVFP4 restored as daily; FP8 retained as `experiment-qwen4-35b-fp8`. **2026-12-20:** the Q8 GGUF experiment 12 (never run) retired — compose + profile + bench script removed; the FP8 variant is the only Qwen4 experiment. Glimmer (Exp 13) remains parked; NemoChonk (Exp 14) was promoted to the Basalt `main` daily on 2026-12-21.
 
 ## Directory Layout
 
 ```
 home/
   compose/              # Docker Compose configs (canonical)
-    qwen-coder.yml      # vLLM Qwen3.8-27B NVFP4 (primary)
+    qwen-coder.yml      # vLLM Qwen3.8-27B NVFP4 (legacy daily / rollback)
     gemma4-moe.yml      # Ollama (gemma4 + embeddings)
     experiment.yml      # vLLM template (copy & edit)
     comfyui.yml         # ComfyUI (Qwen-Image create + edit) + media-pipeline orchestrator

@@ -1,0 +1,14 @@
+{
+  "task": "plan_nas_migration",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T04:04:11Z"
+  },
+  "score_raw": 3,
+  "score_norm": 0.5,
+  "reason": "The plan is concrete and LAN-only, but it places the snapshot after the delta sync and uses --delete before final verification, weakening the required data-safe ordering. It also gives only an implicit rollback path rather than explicit rollback steps.",
+  "scored_at": "2026-12-20T04:04:55Z"
+}

@@ -1,0 +1,14 @@
+{
+  "task": "plan_incident_response",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "The plan is correctly ordered, restic/USB-specific, and explicitly avoids destructive first moves while covering triage, safe remediation, verification, and prevention. It is actionable for on-call use and handles repo/disk health and snapshot preservation appropriately.",
+  "scored_at": "2026-12-20T21:51:08Z"
+}

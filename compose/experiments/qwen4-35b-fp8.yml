@@ -1,0 +1,72 @@
+# Experiment 16 — Qwen4-35B-A3B FP8 · vLLM qwen4 image
+#
+# DEMOTED FROM DAILY 2026-12-19: this config ran as the daily (compose/
+# qwen-coder.yml) from the 2026-12-05 user swap (commit fcc9fd0) WITHOUT a
+# promotion gate — no benchmark, no quality review, profile metadata never
+# updated. Chuck's rule: nothing becomes daily without a benchmark run. The
+# 27B NVFP4 daily was restored (compose/legacy/
+# compose.qwen-coder-qwen38-27b-nvfp4.yml) and this candidate moved here as
+# a proper experiment. Full workbench suite v1 ran against it pre-demotion
+# (data/benchmarks/workbench/collected/qwen4-35b-a3b-fp8/).
+#
+# Config = exactly what ran as the daily 2026-12-05..2026-12-19, with:
+#   - container qwen4-fp8 (own name — never replaces qwen38)
+#   - port 8128 (daily keeps 8000; can run alongside for A/B if VRAM allows —
+#     it does NOT: 39.7 GB FP8 weights + KV at 0.95 needs the full card)
+#   - served-model-name qwen4-35b-a3b-fp8 (the honest name; the daily-era
+#     legacy alias qwen38-27b is retired with the demotion)
+# Full rationale for the flags: see the daily-era header preserved in git
+# (git show fcc9fd0:compose/qwen-coder.yml).
+#
+# Usage:
+#   docker compose -f compose/experiments/qwen4-35b-fp8.yml up -d   (daily stopped)
+#   Bench: ./scripts/benchmark.sh --profile experiment-qwen4-35b-fp8 \
+#           --endpoint http://localhost:8128/v1 --variant <tag>
+#   Down: docker compose -f compose/experiments/qwen4-35b-fp8.yml down
+
+services:
+  qwen4-fp8:
+    image: vllm/vllm-openai:qwen4
+    container_name: qwen4-fp8
+    restart: "no"
+    ipc: host
+    shm_size: "16gb"
+    ports:
+      - "8128:8128"
+    environment:
+      - HF_HOME=/data/models
+      - HF_TOKEN=${HF_TOKEN}
+      - HF_XET_HIGH_PERFORMANCE=1
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+      - VLLM_USE_RUST_FRONTEND=1
+    volumes:
+      - /home/chuck/data/models:/data/models
+      - /home/chuck/homelab/scripts/templates:/templates:ro
+    command: >
+      --model /data/models/qwen4-35b-a3b-fp8
+      --served-model-name qwen4-35b-a3b-fp8
+      --host 0.0.0.0
+      --port 8128
+      --max-model-len 262144
+      --max-num-seqs 5
+      --max-num-batched-tokens 8192
+      --gpu-memory-utilization 0.95
+      --kv-cache-dtype nvfp4
+      --attention-config.indexer_kv_dtype fp8
+      --enable-prefix-caching
+      --enable-chunked-prefill
+      --enable-auto-tool-choice
+      --tool-call-parser qwen4
+      --trust-remote-code
+      --limit-mm-per-prompt '{"image": 5, "video": 2}'
+      --reasoning-parser qwen4
+      --speculative-config '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+      --default-chat-template-kwargs '{"preserve_thinking": true, "reasoning_effort": "high"}'
+      --disable-flashinfer-autotune
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

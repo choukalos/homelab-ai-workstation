@@ -1,0 +1,26 @@
+{
+  "task_id": "code_refactor",
+  "domain": "coding",
+  "tier_quick": false,
+  "started_at": "2026-12-20T21:07:09Z",
+  "finished_at": "2026-12-20T21:07:10Z",
+  "duration_s": 1.69,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 435,
+    "completion": 414,
+    "total": 849,
+    "reasoning": 245
+  },
+  "error": null,
+  "final_output": "```python\nimport re\n\n_UNITS = {'h': 3600, 'm': 60, 's': 1}\n_TOKEN = re.compile(r'(\\d+)([hms])')\n\ndef parse_duration(text):\n    parts = _TOKEN.findall(text)\n    if not parts or ''.join(f'{n}{u}' for n, u in parts) != text:\n        raise ValueError(f'bad duration: {text!r}')\n    order = [_UNITS[u] for _, u in parts]\n    if order != sorted(order, reverse=True) or len(set(order)) != len(order):\n        raise ValueError(f'bad duration: {text!r}')\n    return sum(int(n) * _UNITS[u] for n, u in parts)\n```",
+  "det_score": 1.0,
+  "grading": {
+    "passed": 4,
+    "total": 4,
+    "failures": [],
+    "error": null
+  },
+  "judge": null
+}

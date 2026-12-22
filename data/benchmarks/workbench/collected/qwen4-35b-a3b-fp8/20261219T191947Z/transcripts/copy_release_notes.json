@@ -1,0 +1,34 @@
+{
+  "task_id": "copy_release_notes",
+  "domain": "copywriting",
+  "tier_quick": true,
+  "started_at": "2026-12-19T19:20:06Z",
+  "finished_at": "2026-12-19T19:20:07Z",
+  "duration_s": 0.97,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 120,
+    "completion": 116,
+    "total": 236,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "NightVault 2.4 is here, and your backups just got a lot more peace of mind. You can now set up encrypted offsite mirrors, so a copy of your data lives safely beyond your rack. Per-folder restore points let you roll back a single directory without touching the rest of your system. We also rebuilt the dedup engine from the ground up, making it roughly twice as fast as before. If you're running NightVault on your homelab, update today and try the new offsite mirror wizard \u2014 it only takes a few minutes to configure.",
+  "det_score": 1.0,
+  "grading": {
+    "judge": true,
+    "constraint_report": {
+      "constraints_met": 4,
+      "constraints_total": 4
+    }
+  },
+  "judge": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rubric:\n1. Accuracy: mentions encrypted offsite mirrors, per-folder restore points, and 2x faster dedup without inventing features.\n2. Tone: friendly and concrete for homelab self-hosters; no hype.\n3. Structure: reads as release notes, ends with a clear call to action, respects the word limit.\n\nTask constraints given to the candidate:\nWrite user-facing release notes for NightVault 2.4 (a homelab NAS backup tool). New in this release: encrypted offsite mirrors, per-folder restore points, 2x faster dedup. Constraints: 60-120 words; must mention 'encrypted' and 'offsite'; friendly tone; no marketing hype words ('revolutionary', 'game-changing', 'seamless'); end with a call to action. Plain text, no headings.\n\nCandidate output:\nNightVault 2.4 is here, and your backups just got a lot more peace of mind. You can now set up encrypted offsite mirrors, so a copy of your data lives safely beyond your rack. Per-folder restore points let you roll back a single directory without touching the rest of your system. We also rebuilt the dedup engine from the ground up, making it roughly twice as fast as before. If you're running NightVault on your homelab, update today and try the new offsite mirror wizard \u2014 it only takes a few minutes to configure.\n\nGrade 1-5 per the rubric. Reply with ONLY a JSON object."
+      }
+    ]
+  }
+}

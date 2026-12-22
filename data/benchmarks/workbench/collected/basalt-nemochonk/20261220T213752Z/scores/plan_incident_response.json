@@ -1,0 +1,14 @@
+{
+  "task": "plan_incident_response",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T21:50:42Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "The plan is correctly ordered, explicitly non-destructive, and covers triage, safe fix, verification, and prevention with concrete restic/USB-specific commands and checks. It is actionable for an on-call engineer and directly addresses snapshot preservation, disk health, and repository integrity.",
+  "scored_at": "2026-12-20T21:51:38Z"
+}

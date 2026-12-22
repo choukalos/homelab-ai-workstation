@@ -1,0 +1,34 @@
+{
+  "task_id": "copy_release_notes",
+  "domain": "copywriting",
+  "tier_quick": true,
+  "started_at": "2026-12-20T03:59:06Z",
+  "finished_at": "2026-12-20T03:59:08Z",
+  "duration_s": 1.42,
+  "requests": 1,
+  "retries": 0,
+  "tokens": {
+    "prompt": 109,
+    "completion": 143,
+    "total": 252,
+    "reasoning": 0
+  },
+  "error": null,
+  "final_output": "NightVault 2.4 is here to make your homelab backup routine a bit easier and more secure. You can now set up encrypted offsite mirrors, giving you an extra layer of protection for your data without the hassle. We\u2019ve also added per-folder restore points, so if you accidentally delete a specific file, you can grab just that version without restoring your entire drive. Plus, our deduplication engine is now 2x faster, meaning your backups finish quicker and take up less space. These updates are designed to help you sleep better at night, knowing your data is safe and accessible. Check out the changelog for details and update your NightVault instance today to start enjoying these improvements.",
+  "det_score": 1.0,
+  "grading": {
+    "judge": true,
+    "constraint_report": {
+      "constraints_met": 4,
+      "constraints_total": 4
+    }
+  },
+  "judge": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "Rubric:\n1. Accuracy: mentions encrypted offsite mirrors, per-folder restore points, and 2x faster dedup without inventing features.\n2. Tone: friendly and concrete for homelab self-hosters; no hype.\n3. Structure: reads as release notes, ends with a clear call to action, respects the word limit.\n\nTask constraints given to the candidate:\nWrite user-facing release notes for NightVault 2.4 (a homelab NAS backup tool). New in this release: encrypted offsite mirrors, per-folder restore points, 2x faster dedup. Constraints: 60-120 words; must mention 'encrypted' and 'offsite'; friendly tone; no marketing hype words ('revolutionary', 'game-changing', 'seamless'); end with a call to action. Plain text, no headings.\n\nCandidate output:\nNightVault 2.4 is here to make your homelab backup routine a bit easier and more secure. You can now set up encrypted offsite mirrors, giving you an extra layer of protection for your data without the hassle. We\u2019ve also added per-folder restore points, so if you accidentally delete a specific file, you can grab just that version without restoring your entire drive. Plus, our deduplication engine is now 2x faster, meaning your backups finish quicker and take up less space. These updates are designed to help you sleep better at night, knowing your data is safe and accessible. Check out the changelog for details and update your NightVault instance today to start enjoying these improvements.\n\nGrade 1-5 per the rubric. Reply with ONLY a JSON object."
+      }
+    ]
+  }
+}

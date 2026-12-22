@@ -234,6 +234,16 @@ def main() -> int:
         print(f"  {r['status']}: {r['task']}" + (f" -> {r.get('score_raw')}" if "score_raw" in r else ""))
 
     # Leaderboard rows for runs that reached a full composite.
+    # Append-only log: one row per (candidate, run) — skip runs already on the
+    # board (re-scoring a run with --force updates its score files, not the log).
+    existing = set()
+    if LEADERBOARD.is_file():
+        for line in LEADERBOARD.read_text().splitlines():
+            try:
+                r = json.loads(line)
+                existing.add((r.get("candidate"), r.get("run")))
+            except Exception:
+                pass
     rows = []
     for run_dir in runs:
         manifest_p = run_dir / "manifest.json"
@@ -243,13 +253,34 @@ def main() -> int:
         comp = composite(run_dir, manifest)
         if comp is None:
             continue
+        if (manifest.get("candidate"), run_dir.name) in existing:
+            continue
+        # Judge identity comes from the score files (the judge that actually
+        # produced the scores), not the current judge — score files are
+        # reusable across judge changes and the stamp must stay honest.
+        fps = {}
+        for p in sorted((run_dir / "scores").glob("*.json")):
+            try:
+                j = load_json(p).get("judge") or {}
+                if j.get("fingerprint"):
+                    fps[j["fingerprint"]] = (j.get("served_id"), j.get("resolved_at") or "")
+            except Exception:
+                pass
+        if fps:
+            fp = max(fps, key=lambda k: fps[k][1])  # latest judge wins on re-grade
+            row_judge = {"fingerprint": fp, "served_id": fps[fp][0]}
+            if len(fps) > 1:
+                row_judge["note"] = f"mixed judge generations: {sorted(fps)}"
+        else:
+            row_judge = {"fingerprint": judge["fingerprint"], "served_id": judge["served_id"]}
         rows.append({
             "candidate": manifest.get("candidate"),
             "run": run_dir.name,
             "suite_version": manifest.get("suite_version"),
             "composite_0_100": comp,
-            "judge_fingerprint": judge["fingerprint"],
-            "judge_model": judge["served_id"],
+            "judge_fingerprint": row_judge["fingerprint"],
+            "judge_model": row_judge["served_id"],
+            **({"note": row_judge["note"]} if "note" in row_judge else {}),
             "scored_at": now_iso(),
         })
     if rows:

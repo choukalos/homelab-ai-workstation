@@ -1,0 +1,14 @@
+{
+  "task": "plan_incident_response",
+  "judge": {
+    "endpoint": "http://localhost:8000/v1",
+    "served_id": "qwen38-27b",
+    "model_root": "unsloth/Qwen3.8-27B-NVFP4",
+    "fingerprint": "533ba79cde76d4af",
+    "resolved_at": "2026-12-20T03:44:10Z"
+  },
+  "score_raw": 5,
+  "score_norm": 1.0,
+  "reason": "The plan is correctly ordered, concrete, and restic/USB-specific, with safe triage before fixes, explicit verification before closure, and strong prevention steps. It preserves recent snapshots/data, addresses disk and repo health, and is actionable for an on-call engineer.",
+  "scored_at": "2026-12-20T03:44:44Z"
+}

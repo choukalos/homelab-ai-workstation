@@ -1,0 +1,49 @@
+{
+  "timestamp": "2026-12-20T21:06:00Z",
+  "profile": "experiment-muse-glimmer-30b-nvfp4",
+  "model": "/home/chuck/data/models/basalt/models/Muse-Glimmer-1.5-30B-NVFP4.basalt",
+  "endpoint": "http://localhost:8001/v1",
+  "category": "all",
+  "variant": "basalt-glimmer",
+  "candidate": "basalt-muse-glimmer",
+  "workbench": "/home/chuck/homelab/data/benchmarks/workbench/collected/basalt-muse-glimmer/20261220T210657Z",
+  "params": {
+    "warmup": 5,
+    "runs": 20,
+    "concurrent": 4,
+    "tokens": 512
+  },
+  "gpu": {
+    "vram_used_before_mb": 18062,
+    "vram_used_after_mb": 18186,
+    "gpu_util_before_pct": 0,
+    "gpu_util_after_pct": 100
+  },
+  "latency": {
+    "ttft_ms_mean": 17.19,
+    "ttft_ms_median": 16.94,
+    "ttft_ms_p95": 19.17,
+    "ttft_ms_min": 16.32,
+    "ttft_ms_max": 19.17,
+    "total_ms_mean": 17.7,
+    "total_ms_median": 17.43,
+    "total_runs": 20
+  },
+  "throughput": {
+    "tokens_per_sec_mean": 3571.37,
+    "tokens_per_sec_median": 3354.21,
+    "tokens_per_sec_min": 3030.43,
+    "tokens_per_sec_max": 4303.84,
+    "target_tokens": 512,
+    "total_runs": 20
+  },
+  "stress": {
+    "concurrent": 4,
+    "rounds": 20,
+    "total_requests": 80,
+    "success": 80,
+    "fail": 0,
+    "avg_time_per_request_s": 0.739,
+    "total_throughput_req_per_s": 27.07
+  }
+}
