@@ -120,15 +120,14 @@ echo "mounted $MOUNT"
 
 mkdir -p "$BACKUP_ROOT/routine" "$BACKUP_ROOT/models"
 
-# capacity check (plan: verify >= ~150 GB free)
+# capacity check: use the same guard as backup-models.sh so setup and
+# subsequent runs cannot disagree about the expanded model-set requirement.
 avail_kb=$(df -Pk "$BACKUP_ROOT" | awk 'NR==2 {print $4}')
 avail_gb=$((avail_kb / 1024 / 1024))
-if (( avail_gb < 100 )); then
-  fail "only ${avail_gb}GB free on the share — model track needs ~120GB; free up space or reduce scope"
-elif (( avail_gb < 150 )); then
-  echo "WARNING: ${avail_gb}GB free — plan target was >= ~150GB (110GB models + snapshots + growth)"
+if (( avail_gb < MODELS_MIN_FREE_GB )); then
+  fail "only ${avail_gb}GB free on the share — model track needs >= ${MODELS_MIN_FREE_GB}GB; free up space or reduce scope"
 else
-  echo "capacity OK: ${avail_gb}GB free"
+  echo "capacity OK: ${avail_gb}GB free (model guard: ${MODELS_MIN_FREE_GB}GB)"
 fi
 
 # write test

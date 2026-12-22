@@ -34,8 +34,8 @@ design rationale, scope decisions, and incident history.
 
 ### Tool: rsync over the CIFS mount (not restic/borg)
 
-Rationale: routine data is <1 GB, model data is ~110 GB of large files that
-change rarely. rsync gives exactly the "only what changed since last week"
+Rationale: routine data is a few GB, while model data is several hundred GB
+of large files that change rarely. rsync gives exactly the "only what changed since last week"
 behavior we want; restore is a plain rsync back; no new daemon or repo format
 to maintain. (Revisit restic if data ever leaves the LAN — see Decisions.)
 
@@ -64,57 +64,44 @@ again. Full security model: `scripts/backup/README.md` → "Privileged rsync".
 
 | Path | Size | Why |
 |---|---|---|
-| `data/media/projects/` | ~86 MB | finished deliverables — the real keepers |
-| `data/comfyui/basedir/{input,output,user,config}` | ~730 MB | inputs/outputs/settings/workflows/DB (`config` is currently an empty dir) |
+| `data/media/` | ~264 MB | projects, generated media, and audio deliverables |
+| `data/comfyui/basedir/{input,output,user,config,custom_nodes}` | ~4 GB | inputs/outputs/settings/workflows/DB and custom workflow nodes |
 
-Excluded (decisions): `data/comfyui/run/media_jobs/` (14-day retention,
-re-runnable), `data/logs/` (empty), the homelab repo (already on GitHub),
-everything under model caches (Track 2). Cost: ~0.8 GB first run, then only
-the weekly delta (MB-scale).
+Excluded (decisions): `data/comfyui/run/` and `basedir/temp/` (runtime/14-day
+retention), `data/logs/`, the homelab repo (already on GitHub), model weights
+(Track 2), and `/home/chuck/workspace` (temporary local scratch). Cost: a few
+GB on the first expanded run, then only the weekly delta.
 
-### Track 2 — selected production models, on-demand (keep 2)
+### Track 2 — durable model-weight set, on-demand (keep 2)
 
-Manifest-driven: `scripts/backup/model_manifest.txt` lists the production
-model paths; the script rsyncs exactly those, same `--link-dest` rotation.
+Manifest-driven: `scripts/backup/model_manifest.txt` lists the durable model
+paths; the script rsyncs exactly those, same `--link-dest` rotation. The 2026-12-22
+refresh covers the production rollback, retained Basalt/Qwen4/GGUF experiment
+packs, the live Ollama model store, and all ComfyUI model categories:
 
-| Path | Size | Role |
-|---|---|---|
-| `data/models/hub/models--unsloth--Qwen3.8-27B-NVFP4` | 22 GB | **daily driver** — `compose/qwen-coder.yml` runs `--model unsloth/Qwen3.8-27B-NVFP4` |
-| `data/comfyui/basedir/models/diffusion_models` | 104 GB | Qwen-Image 2.1 int8 + Qwen-Image-2512/edit GGUF (image gen/edit; 2512 Q6_K staged 2026-11-22 as the `QWEN_IMAGE_2512_MODEL` opt-in — 17.95 GB) + Wan 2.2 I2V experts (Q8_0 default — promoted 2026-11-22; Q5_K_M fallback; Phase 6 losers deleted — see note below) |
-| `data/comfyui/basedir/models/text_encoders` | 23 GB | Qwen3-VL-8B, T5-XXL (Qwen-Image encoders) |
-| `data/comfyui/basedir/models/acestep` | 9.4 GB | music (ACE-Step) |
-| `data/comfyui/basedir/models/checkpoints` | 6 GB | misc checkpoints — **included** (safe-side, 2026-09-26) |
-| `data/comfyui/basedir/models/mmaudio` | 5.3 GB | SFX (MMAudio) |
-| `data/comfyui/basedir/models/SEEDVR2` | 3.7 GB | upscale pipeline B |
-| `data/comfyui/basedir/models/vae` | 2.5 GB | VAEs |
-| `data/comfyui/basedir/models/loras` | 2.4 GB | LoRAs |
-| `data/comfyui/basedir/models/tts` | 1.8 GB | voice-over (trailer voice, XTTS) |
+| Path | Contents |
+|---|---|
+| `data/models/hub/models--unsloth--Qwen3.8-27B-NVFP4` | production rollback / legacy daily |
+| `data/models/hub/models--cyankiwi--gemma-4-26B-A4B-it-AWQ-4bit` | live Ollama light model cache |
+| `data/models/basalt/models` | all downloaded Basalt packs and metadata |
+| `data/models/qwen4-35b-a3b-fp8` | retained FP8 experiment / former daily |
+| `data/models/qwen4-35b-a3b-q8_0` | retained Q8 experiment weights pending deletion decision |
+| `data/models/gguf` | retained GGUF/Flash-Next experiment weights |
+| `data/ollama/models` | live Ollama manifests and blobs (not the top-level key/partial-download files) |
+| `data/comfyui/basedir/models` | all image, video, audio, TTS, LoRA, VAE, checkpoint, and other ComfyUI models |
 
-≈ **181 GB source** (on-NAS ≈ 1.7× source as before — HF-hub `snapshots/*/model.safetensors`
-are symlinks into `blobs/` and rsync `-L` materializes them because CIFS
-can't store symlinks — so the 22 GB unsloth weights exist as 5 full copies.
-Expected, not bloat.) Retention: keep last 2 model snapshots (rollback to the
-previous model set).
+Parent directories are intentional: future downloads in these trees are
+picked up automatically. The source is approximately 700 GB before HF-hub
+snapshot symlinks are dereferenced; rsync `-L` can make the NAS footprint
+larger because CIFS cannot store those symlinks. `MODELS_MIN_FREE_GB=1000`
+provides conservative headroom. Retention remains the last 2 model snapshots.
 
-**Explicitly OUT** (re-downloadable): the rest of `data/models/hub/`
-(non-manifest: Lorbus INT4 18 GB — `qwen-long` mode, retired 2026-11-21, weights
-still on disk; cyankiwi
-gemma-4-26B AWQ 17 GB — live Ollama light model; both re-pullable from HF),
-`data/ollama/` (~34 GB), `data/huggingface/` (~18 GB), `upscale_models`,
-`animatediff_*`, `controlnet`, etc. The Inferact NVFP4 duplicate (25 GB) and
-the experiment weights gemma-4-31b-it (59 GB) + Qwen3.8-27B-FP8 (29 GB) were
-deleted 2026-09-27 (see Decisions).
-
-**Phase 6 Wan quant candidates (2026-11-21, decided 2026-11-22)**: the
-Q6_K/Q8_0 GGUF + FP8 expert downloads (~55–81 GB while all candidates were on
-disk) landed in `diffusion_models/` — a Track 2 manifest path — so they are
-**covered automatically** by the on-demand model run; no manifest change
-needed. They are re-downloadable (QuantStack + Comfy-Org on HF). Decision
-2026-11-22: **Q8_0 promoted** (best quality at 720p, 19,577 MiB peak) — the
-losing candidates (Q6_K ×2, FP8 ×2, ~52.6 GB) were deleted from disk and the
-host download staging dir `/home/chuck/tmp/phase6_models/` (78 GB, never
-backed up — re-downloadable) was cleaned; Q8_0 (winner) + Q5_K_M (fallback)
-stay, so the manifest carries the pre-experiment set plus the winner.
+**Excluded / temporary:** the re-downloadable Hugging Face cache
+(`data/huggingface/` and non-manifest hub entries), top-level Ollama private
+keys and partial downloads, ComfyUI `run/` and `temp/`, logs, and the local
+`/home/chuck/workspace` scratch tree. The local workspace is cleaned by the
+daily `scripts/workspace-cleanup.sh` cron after 30 days; it is distinct from
+the NAS `workspace` share used for canonical creative projects.
 
 ## Verification
 

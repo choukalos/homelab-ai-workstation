@@ -18,6 +18,18 @@ Lego share "backup"
 └── ...
 ```
 
+Track 1 covers all of `data/media` plus ComfyUI input/output/user/config and
+`custom_nodes`. Track 2's manifest covers the production rollback, retained
+Basalt/Qwen4/GGUF packs, the live Ollama model store, and all ComfyUI model
+categories. Parent directories in the manifest ensure future downloads in those
+trees are picked up automatically.
+
+Temporary/runtime trees are not backup sources: ComfyUI `run/` and `temp/`,
+logs, Hugging Face caches, Ollama private keys/partial downloads, and the local
+`/home/chuck/workspace` scratch tree. The workspace has a separate daily
+30-day cleanup cron (`scripts/workspace-cleanup.sh`); it is distinct from the
+NAS `workspace` share used for canonical creative projects.
+
 Each snapshot mirrors the source path under `/home/chuck/data/`
 (e.g. `routine/2026-09-27/comfyui/basedir/models/tts/`), so restore is a
 plain rsync back. Snapshots use `rsync --link-dest` hardlink rotation:
@@ -30,12 +42,12 @@ only the delta consumes space. Pruning is a plain `rm -rf` (hardlink-safe).
 |---|---|
 | `backup.conf` | config: share, paths, retention, free-space guards |
 | `backup-lib.sh` | shared logic (logging, mount, snapshot, prune, verify, lock) |
-| `backup-routine.sh` | Track 1: `media/projects` + comfyui `input/output/user/config` |
-| `backup-models.sh` | Track 2: manifest-driven production model set (~110 GB) |
+| `backup-routine.sh` | Track 1: `media` + comfyui `input/output/user/config/custom_nodes` |
+| `backup-models.sh` | Track 2: manifest-driven durable model-weight set |
 | `backup-restore.sh` | restore a snapshot (dry-run by default, `--apply` to execute) |
 | `backup-setup.sh` | **one-time root setup**: fstab + mount + capacity check + wrapper install |
 | `lego-backup-rsync` | privileged rsync wrapper (installed to `/usr/local/sbin`, root-owned) |
-| `model_manifest.txt` | the production model list (edit when the set changes) |
+| `model_manifest.txt` | the durable model list (parent directories included for future downloads) |
 
 ## First-time setup (once, as root)
 
@@ -43,10 +55,11 @@ only the delta consumes space. Pruning is a plain `rm -rf` (hardlink-safe).
    `username=backup`; keep `chmod 600`).
 2. `sudo /home/chuck/homelab/scripts/backup/backup-setup.sh <share-name>`
    (writes the share into `backup.conf`, installs the fstab entry, installs a
-   scoped sudoers rule, mounts, verifies capacity ≥ ~150 GB, write-tests).
+   scoped sudoers rule, mounts, verifies the configured model-track free-space
+   guard, and write-tests).
 3. `./backup-routine.sh --dry-run` then `./backup-routine.sh` (first snapshot).
-4. `./backup-models.sh --dry-run` then `./backup-models.sh` (first model set,
-   ~110 GB one-time transfer).
+4. `./backup-models.sh --dry-run` then `./backup-models.sh` (first expanded
+   model-set transfer; see `docs/matrix_backup.md` for scope and capacity).
 
 The fstab entry is `noauto` + `x-systemd.automount`: the mount is triggered
 on first access by the backup script (systemd does the root mount); a downed
@@ -154,7 +167,7 @@ Mitigations baked into the scripts:
 - **rsync quick check is mtime+size.** A file modified within the same second
   as the previous snapshot with identical size would be treated as unchanged.
   Negligible for weekly runs; if it ever matters, add `--checksum` to
-  `sync_source` (full-read cost on 110 GB).
+  `sync_source` (full-read cost on the current model set).
 - **checkpoints (6 GB) are INCLUDED** in the model manifest (open item #2,
   resolved safe-side 2026-09-26). Remove its manifest line to exclude.
 - **Plaintext on a LAN-only NAS** (open item #3, DROPPED 2026-09-27 —
