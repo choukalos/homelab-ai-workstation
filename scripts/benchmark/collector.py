@@ -10,6 +10,10 @@ Contract (consumed by scripts/workbench_score.py, fixture-verified):
   * manifest.json: {"candidate", "suite_version", "tier", "engine",
     "collected_at", "tasks": {task_id: {"domain", "judge": bool,
     ("det_score": float for non-judge tasks ONLY)}}}
+    — engine.model_root is the WEIGHTS identity (HF id / local path) probed
+    from {endpoint}/models. The served model id can be a compat alias (the
+    2026-12-19 qwen4 daily served under the name qwen38-27b), so trust
+    model_root for attribution, not the id.
     — judge tasks must NOT carry det_score in the manifest, or the scorer's
     composite() would prefer it over the LLM-judge score (see
     suite_v1.manifest_task_entry).
@@ -51,11 +55,25 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.benchmark import suite_v1 as suite  # noqa: E402
+from scripts.benchmark.http_auth import auth_headers  # noqa: E402
 
 BASE = Path("/home/chuck/homelab")
 DEFAULT_OUT_DIR = BASE / "data/benchmarks/workbench/collected"
 DEFAULT_ENDPOINT = "http://localhost:8000/v1"
-DEFAULT_MODEL = "qwen38-27b"
+DEFAULT_MODEL = "qwen38-27b"  # fallback ONLY — a wrong label silently
+                              # misattributes the whole run (2026-12-19)
+
+
+def probe_served_model(endpoint: str) -> tuple:
+    """GET {endpoint}/models -> (served_id, model_root); ('', '') on failure."""
+    try:
+        req = urllib.request.Request(endpoint.rstrip("/") + "/models", headers=auth_headers())
+        with urllib.request.urlopen(req, timeout=5) as r:
+            d = json.loads(r.read().decode())
+        m = (d.get("data") or [{}])[0]
+        return m.get("id") or "", m.get("root") or ""
+    except Exception:
+        return "", ""
 
 # Per-domain generation budgets (tokens). Reasoning models can spend a few
 # hundred tokens before content; keep headroom. The daily (Qwen4-based) spends
@@ -114,7 +132,8 @@ def chat_completion(endpoint: str, model: str, messages: list[dict],
         if attempt:
             time.sleep(min(2 * attempt, 10))  # 2s, 4s, ... backoff
         req = urllib.request.Request(
-            url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+            url, data=data,
+            headers={"Content-Type": "application/json", **auth_headers()}, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read().decode()), used
@@ -304,7 +323,8 @@ def atomic_write_json(path: Path, obj: dict):
 
 
 def write_manifest(run_dir: Path, candidate: str, tier: str, endpoint: str,
-                   model: str, tasks_meta: dict, summary: dict, thinking: bool = False):
+                   model: str, tasks_meta: dict, summary: dict, thinking: bool = False,
+                   model_root: str = ""):
     """Rewrite manifest.json merging with any existing one (subagent-safe)."""
     path = run_dir / "manifest.json"
     existing: dict = {}
@@ -321,6 +341,7 @@ def write_manifest(run_dir: Path, candidate: str, tier: str, endpoint: str,
         "suite_version": suite.SUITE_VERSION,
         "tier": tier,
         "engine": {"endpoint": endpoint, "model": model,
+                   "model_root": model_root,
                    "thinking": bool(thinking),
                    "harness": "workbench_collect"},
         "collected_at": existing.get("collected_at", now_iso()),
@@ -357,7 +378,7 @@ def run_collector(tier: str, endpoint: str, model: str, candidate: str,
                   max_tokens_override: Optional[int] = None,
                   timeout: int = 180, retries: int = 2,
                   run_id: Optional[str] = None, thinking: bool = False,
-                  dry_run: bool = False) -> dict:
+                  dry_run: bool = False, model_root: str = "") -> dict:
     rid = run_id or run_ts()
     run_dir = out_dir / candidate / rid
     tasks_meta: dict = {}
@@ -403,7 +424,7 @@ def run_collector(tier: str, endpoint: str, model: str, candidate: str,
             "duration_s": round(time.monotonic() - t_start, 1),
         }
         write_manifest(run_dir, candidate, tier, endpoint, model, tasks_meta, summary,
-                       thinking=thinking)
+                       thinking=thinking, model_root=model_root)
         status = "ERROR" if out.error else f"det_score={grading.get('det_score')}"
         print(f"      {status}  ({out.duration_s}s, "
               f"{out.tokens['total']} tok, retries={out.retries})")
@@ -419,7 +440,7 @@ def run_collector(tier: str, endpoint: str, model: str, candidate: str,
         "duration_s": round(time.monotonic() - t_start, 1),
     }
     write_manifest(run_dir, candidate, tier, endpoint, model, tasks_meta, summary,
-                   thinking=thinking)
+                   thinking=thinking, model_root=model_root)
     print(f"done: {completed} ok / {failed} error in {summary['duration_s']}s")
     return {"run_dir": str(run_dir), "executed": len(tasks), **summary}
 
@@ -433,7 +454,9 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tier", choices=["quick", "full"], default="quick")
     ap.add_argument("--endpoint", default=DEFAULT_ENDPOINT)
-    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument("--model", default=None,
+                    help="model id for requests (default: probe endpoint /models; "
+                         "fallback %s)" % DEFAULT_MODEL)
     ap.add_argument("--candidate", default=None,
                     help="label for the model under test (default: --model)")
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR),
@@ -457,15 +480,26 @@ def main() -> int:
                     help="list selected tasks, call nothing")
     args = ap.parse_args()
 
+    # Resolve the model under test: explicit --model wins; otherwise probe the
+    # endpoint's served id. The probe also records model_root (weights
+    # identity) in the manifest — the served id alone can be a compat alias.
+    model = args.model
+    served_id, model_root = probe_served_model(args.endpoint)
+    if model is None:
+        model = served_id or DEFAULT_MODEL
+        if not served_id:
+            print(f"warning: could not probe {args.endpoint}/models — "
+                  f"using default model id '{DEFAULT_MODEL}'", file=sys.stderr)
+
     tasks = select_tasks(args.tier,
                          args.tasks.split(",") if args.tasks else None)
-    candidate = args.candidate or args.model.replace("/", "-")
+    candidate = args.candidate or model.replace("/", "-")
     result = run_collector(
-        tier=args.tier, endpoint=args.endpoint, model=args.model,
+        tier=args.tier, endpoint=args.endpoint, model=model,
         candidate=candidate, out_dir=Path(args.out_dir), tasks=tasks,
         max_rounds=args.max_rounds, max_tokens_override=args.max_tokens,
         timeout=args.timeout, retries=args.retries, run_id=args.run_id,
-        thinking=args.thinking, dry_run=args.dry_run)
+        thinking=args.thinking, dry_run=args.dry_run, model_root=model_root)
     print(json.dumps(result))
     return 1 if result.get("tasks_failed") else 0
 

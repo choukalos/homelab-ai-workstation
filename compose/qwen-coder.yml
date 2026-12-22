@@ -44,7 +44,8 @@ services:
   qwen38:
     image: vllm/vllm-openai:qwen4
     container_name: qwen38
-    restart: unless-stopped
+    # Manual rollback only; Basalt main owns port 8000 after reboot.
+    restart: "no"
     ipc: host
     shm_size: "16gb"
     ports:

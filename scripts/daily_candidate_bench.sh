@@ -54,6 +54,10 @@ N256K_CTX=262144
 DELEGATE=0
 DECODE_TOKENS=256
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="$BASE_DIR/.env"
+# shellcheck source=scripts/basalt-auth.sh
+source "$SCRIPT_DIR/basalt-auth.sh"
+load_basalt_env "$ENV_FILE"
 
 GREEN='\033[0;32m'; CYAN='\033[0;36m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; NC='\033[0m'
 section() { echo -e "\n${CYAN}=== $1 ===${NC}"; }
@@ -94,11 +98,11 @@ echo "$PCIE_CSV" > "$OUT_DIR/pcie.csv"
 
 # ---- Resolve model id ----
 if [[ -z "$MODEL" ]]; then
-  MODEL=$(curl -sf --max-time 5 "$ENDPOINT/models" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['data'][0]['id'])" 2>/dev/null || echo "unknown")
+  MODEL=$(basalt_http_get "$ENDPOINT/models" 5 | python3 -c "import sys,json; print(json.load(sys.stdin)['data'][0]['id'])" 2>/dev/null || echo "unknown")
 fi
 info "Endpoint: $ENDPOINT   Model: $MODEL"
 
-if ! curl -sf --max-time 5 "$ENDPOINT/models" &>/dev/null; then
+if ! basalt_http_get "$ENDPOINT/models" 5 &>/dev/null; then
   fail "Endpoint $ENDPOINT not responding. Is the candidate running on :8000?"
   exit 1
 fi

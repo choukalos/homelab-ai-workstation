@@ -27,14 +27,24 @@
       "status": "on-disk (complete 2026-12-20, size-verified vs HF API)"
     },
     "nemochonk-95b": {
+      "hf_repo": "jesdga/Mistral-5-Nano-Basalt",
+      "file": "Mistral-5-Nano-Preview-MXFP4.basalt",
+      "local": "/home/chuck/data/models/basalt/models/Mistral-5-Nano-Preview-MXFP4.basalt",
+      "size_bytes": 59214119810,
+      "sha256": "a4112e8130f4ac34979a4e3b41ef93327786e5cb85a8ccc64d8a25a653fcc200",
+      "config": "basalt/configs/nemochonk-95b.json",
+      "status": "on-disk (complete 2026-12-20; size 59214119810 + full-file sha256 a4112e81… verified vs HF API)",
+      "note": "Official author pack — architecture 'mistral5', runs on upstream Basalt v0.10.0 (engine upgraded 2026-12-20; v0.9.0 had no museglimmer adapter). 95B MoE on the single 72 GB card: experts tier VRAM -> host RAM (-> SSD). Engine-default mistral5-72x512.prof expert profile; MTP drafter spec 4. No peer-GPU usage (protocol)."
+    },
+    "nemochonk-95b-rapidraid": {
       "hf_repo": "rapidraid/NemoChonk-Nano-95B-A7B-MXFP4-Basalt",
       "file": "NemoChonk-Nano-95B-A7B-MXFP4-MTP-VISION-V2.basalt",
       "local": "/home/chuck/data/models/basalt/models/NemoChonk-Nano-95B-A7B-MXFP4-MTP-VISION-V2.basalt",
-      "size_bytes": null,
-      "extras": ["expert-profile.json", "nemochonk-72x512.prof"],
+      "size_bytes": 63164235796,
+      "extras": ["expert-profile.json", "nemochonk-72x512.prof", "quality.json"],
       "config": null,
-      "status": "not downloaded",
-      "note": "95B MoE on the single 72 GB card: experts tier VRAM -> host RAM (-> SSD). Config pending — inspect expert-profile.json from the pack repo before authoring basalt/configs/nemochonk-95b.json. No peer-GPU usage (protocol)."
+      "status": "on-disk (sha256-verified 2026-12-20: full-file SHA256 matches repo LFS hash + SHA256SUMS 4/4; revision f0f82406) — NOT RUNNABLE on upstream Basalt",
+      "note": "Pack identifies its architecture as 'nemochonk' and requires the getraid fork engine (github.com/getraid/basalt-nemochonk-nano, branch nemochonk-nano, built with -DBASALT_MODELS=nemochonk); incompatible with upstream Basalt (different weight layout, per the pack README). Retained for a future fork build; the tuned nemochonk-72x512.prof expert profile ships with it."
     }
   }
 }

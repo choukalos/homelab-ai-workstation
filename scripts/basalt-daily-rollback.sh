@@ -18,6 +18,10 @@
 set -uo pipefail
 
 BASE_DIR="/home/chuck/homelab"
+ENV_FILE="$BASE_DIR/.env"
+# shellcheck source=scripts/basalt-auth.sh
+source "$BASE_DIR/scripts/basalt-auth.sh"
+load_basalt_env "$ENV_FILE"
 UNIT="basalt-daily"
 EXPECTED_DAILY_MODEL="qwen38-27b"
 WAIT_MAX=300
@@ -34,7 +38,7 @@ BASALT_PROC_PATTERN='serve\.server --engine-bin|bin/basalt serve'
 basalt_is_running() { pgrep -f "$BASALT_PROC_PATTERN" >/dev/null 2>&1; }
 
 served_model() {
-    curl -sf --max-time 5 http://localhost:8000/v1/models 2>/dev/null \
+    basalt_http_get "http://localhost:8000/v1/models" 5 \
         | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null
 }
 
@@ -147,14 +151,16 @@ if [[ "$m" == "$EXPECTED_DAILY_MODEL" ]]; then
     say "✓ :8000 serves $EXPECTED_DAILY_MODEL (after ${waited}s)"
     say "✓ no basalt process running"
     say "✓ qwen38 container: $(qwen38_running && echo running || echo CHECK)"
-    # Keep state consistent with what 'model-manager basalt stop' does — the
-    # swap window's forward switch set current_mode=main; restore the daily.
-    if [[ "$(cat "$BASE_DIR/state/current_mode" 2>/dev/null)" != "daily" ]]; then
-        say "state: current_mode → daily (was: $(cat "$BASE_DIR/state/current_mode" 2>/dev/null || echo unknown))"
-        echo "daily" > "$BASE_DIR/state/current_mode"
-    else
-        say "state: current_mode already daily"
+    # Re-sync active profiles from the actual containers, then leave `main`
+    # as the rollback target so a subsequent switch back to Basalt is possible.
+    echo "daily" > "$BASE_DIR/state/current_mode"
+    rm -f "$BASE_DIR/state/active_experiment" "$BASE_DIR/state/basalt_active"
+    if ! "$BASE_DIR/scripts/model-manager" init >/dev/null 2>&1; then
+        say "warning: model-manager init failed; inspect state/ after rollback"
     fi
+    echo "daily" > "$BASE_DIR/state/current_mode"
+    echo "main" > "$BASE_DIR/state/last_mode"
+    say "state: current_mode=daily, last_mode=main; active profiles re-synced"
     say ""
     say "Rollback complete — the qwen38 vLLM 27B daily is serving :8000."
     exit 0

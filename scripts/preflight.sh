@@ -12,6 +12,9 @@ set -uo pipefail
 BASE_DIR="/home/chuck/homelab"
 PROFILE_DIR="$BASE_DIR/models/profiles"
 ENV_FILE="$BASE_DIR/.env"
+# shellcheck source=scripts/basalt-auth.sh
+source "$BASE_DIR/scripts/basalt-auth.sh"
+load_basalt_env "$ENV_FILE"
 STATE_DIR="$BASE_DIR/state"
 LOG_FILE="$BASE_DIR/docs/state/preflight_log.md"
 
@@ -445,10 +448,16 @@ else
     warn "HF_TOKEN is empty — model downloads requiring auth will fail"
 fi
 
-if [[ -n "${QWEN_VLLM_MODEL:-}" ]]; then
-    pass "QWEN_VLLM_MODEL set to $QWEN_VLLM_MODEL"
+if [[ "$PROFILES" == *"matrix-main"* ]]; then
+    if [[ -n "${BASALT_API_KEY:-}" ]]; then
+        pass "BASALT_API_KEY set for the Basalt daily"
+    else
+        fail "BASALT_API_KEY is empty — the Basalt daily and authenticated probes will fail"
+    fi
+elif [[ -n "${QWEN_VLLM_MODEL:-}" ]]; then
+    pass "QWEN_VLLM_MODEL set to $QWEN_VLLM_MODEL (legacy vLLM)"
 else
-    warn "QWEN_VLLM_MODEL not set"
+    warn "QWEN_VLLM_MODEL not set (legacy vLLM only)"
 fi
 
 # ============================================================
@@ -471,15 +480,15 @@ pass "Thor contract doc present (config is Thor-side)"
 # ============================================================
 section "Health Checks (current state)"
 
-# vLLM
-if curl -sf --max-time 3 http://localhost:8000/v1/models &>/dev/null; then
-    VLLM_MODELS=$(curl -sf --max-time 3 http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; [print('  -', m['id']) for m in json.load(sys.stdin).get('data',[])]" 2>/dev/null || echo "  - (unknown)")
-    echo "  vLLM (:8000) UP:$VLLM_MODELS"
-    pass "vLLM health endpoint responding"
+# Primary Basalt/vLLM endpoint (authenticated for Basalt)
+if basalt_http_get "http://localhost:8000/v1/models" 3 &>/dev/null; then
+    PRIMARY_MODELS=$(basalt_http_get "http://localhost:8000/v1/models" 3 | python3 -c "import sys,json; [print('  -', m['id']) for m in json.load(sys.stdin).get('data',[])]" 2>/dev/null || echo "  - (unknown)")
+    echo "  Primary (:8000) UP:$PRIMARY_MODELS"
+    pass "primary health endpoint responding"
 else
-    echo "  vLLM (:8000) DOWN"
-    if [[ "$PROFILES" == *"matrix-coder"* ]] || [[ "$PROFILES" == *"experiment"* ]]; then
-        warn "vLLM not responding but target mode needs it — will need to start"
+    echo "  Primary (:8000) DOWN"
+    if [[ "$PROFILES" == *"matrix-main"* ]] || [[ "$PROFILES" == *"matrix-coder"* ]] || [[ "$PROFILES" == *"experiment"* ]]; then
+        warn "primary not responding but target mode needs it — will need to start"
     fi
 fi
 

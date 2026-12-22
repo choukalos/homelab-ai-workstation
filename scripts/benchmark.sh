@@ -40,13 +40,18 @@
 set -uo pipefail
 
 BASE_DIR="/home/chuck/homelab"
+ENV_FILE="$BASE_DIR/.env"
+# shellcheck source=scripts/basalt-auth.sh
+source "$BASE_DIR/scripts/basalt-auth.sh"
+load_basalt_env "$ENV_FILE"
+export PYTHONPATH="$BASE_DIR${PYTHONPATH:+:$PYTHONPATH}"
 PROFILE_DIR="$BASE_DIR/models/profiles"
 BENCHMARK_DIR="$BASE_DIR/data/benchmarks"
 BASELINE_DIR="$BENCHMARK_DIR/baseline"
 RESULTS_DIR="$BENCHMARK_DIR/results"
 
 # Defaults
-PROFILE=""            # empty = auto-resolve (active experiment, else matrix-coder)
+PROFILE=""            # empty = auto-resolve (active experiment, else current daily)
 PROFILE_EXPLICIT=0
 CATEGORY="all"
 OUTPUT_DIR=""
@@ -119,8 +124,14 @@ if [[ -z "$PROFILE" ]]; then
         PROFILE="$ACTIVE_EXP"
         echo -e "${CYAN}Target: active experiment '$PROFILE' (state/active_experiment)${NC}"
     else
-        PROFILE="matrix-coder"
-        echo -e "${CYAN}Target: daily driver 'matrix-coder' (no active experiment)${NC}"
+        CURRENT_MODE=$(cat "$STATE_DIR/current_mode" 2>/dev/null || echo "daily")
+        if [[ "$CURRENT_MODE" == "main" ]]; then
+            PROFILE="matrix-main"
+            echo -e "${CYAN}Target: current daily driver 'matrix-main' (mode main)${NC}"
+        else
+            PROFILE="matrix-coder"
+            echo -e "${CYAN}Target: legacy daily driver 'matrix-coder' (mode $CURRENT_MODE)${NC}"
+        fi
     fi
 fi
 [[ -z "$CANDIDATE" ]] && CANDIDATE="$PROFILE"
@@ -142,16 +153,20 @@ if [[ ! -f "$PROFILE_FILE" ]]; then
     exit 1
 fi
 
-# Parse profile via python3
-read -r BACKEND MODEL_PATH COMPOSE <<< $(python3 -c "
+# Parse profile via python3 (launch.port: vLLM experiments live on their own
+# ports — hardcoding 8000 here re-created the mislabeled-run incident 2026-12-19)
+PROFILE_FIELDS=$(python3 -c "
 import yaml
 try:
     with open('$PROFILE_FILE') as f:
         d = yaml.safe_load(f)
-    print(d.get('backend',''), d.get('model',{}).get('path',''), d.get('launch',{}).get('compose',''))
+    values = [d.get('backend',''), d.get('model',{}).get('path',''), d.get('launch',{}).get('compose',''), (d.get('launch') or {}).get('port') or 8000]
+    print('\t'.join(str(v) for v in values))
 except:
-    print('','','')
+    print('\t\t\t8000')
 " 2>/dev/null)
+IFS=$'\t' read -r BACKEND MODEL_PATH COMPOSE PORT <<< "$PROFILE_FIELDS"
+PORT="${PORT:-8000}"
 
 # Determine endpoint based on backend
 if [[ -n "$ENDPOINT_OVERRIDE" ]]; then
@@ -160,16 +175,23 @@ if [[ -n "$ENDPOINT_OVERRIDE" ]]; then
     MODEL_ID=""
 else
     case "$BACKEND" in
-        vllm)  ENDPOINT="http://localhost:8000/v1"; MODEL_ID=$(curl -sf http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['data'][0]['id'] if json.load(open('/dev/stdin','rb'))['data'] else '')" 2>/dev/null || echo "unknown") ;;
+        vllm|basalt)  ENDPOINT="http://localhost:${PORT}/v1"; MODEL_ID=$(basalt_http_get "http://localhost:${PORT}/v1/models" 5 | python3 -c "
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    print(d['data'][0]['id'] if d.get('data') else '')
+except Exception:
+    print('')
+" 2>/dev/null || echo "unknown") ;;
         ollama) ENDPOINT="http://localhost:11434/api"; MODEL_ID="$MODEL_PATH" ;;
-        *)      ENDPOINT="http://localhost:8000/v1"; MODEL_ID="$MODEL_PATH" ;;
+        *)      ENDPOINT="http://localhost:${PORT}/v1"; MODEL_ID="$MODEL_PATH" ;;
     esac
 fi
 
 # If model ID is unknown, try to get it
 if [[ "$MODEL_ID" == "unknown" ]] || [[ -z "$MODEL_ID" ]]; then
     if command -v curl &>/dev/null; then
-        MODEL_ID=$(curl -sf --max-time 3 "$ENDPOINT/models" 2>/dev/null | python3 -c "
+        MODEL_ID=$(basalt_http_get "$ENDPOINT/models" 3 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -231,7 +253,7 @@ with open('$OUTPUT_DIR/vram.json', 'w') as f:
 fi
 
 # ---- Check endpoint is up ----
-if ! curl -sf --max-time 5 "$ENDPOINT/models" &>/dev/null; then
+if ! basalt_http_get "$ENDPOINT/models" 5 &>/dev/null; then
     fail "Endpoint $ENDPOINT is not responding. Is the model running?"
     exit 1
 fi
@@ -262,6 +284,7 @@ if [[ "$CATEGORY" == "all" ]] || [[ "$CATEGORY" == "latency" ]]; then
     # Use python3 for precise timing
     python3 -c "
 import requests, json, time, sys, statistics
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT/completions'
 payload = {
@@ -274,7 +297,7 @@ payload = {
 # Warmup
 for i in range($WARMUP):
     try:
-        requests.post(endpoint, json=payload, timeout=60)
+        requests.post(endpoint, json=payload, headers=auth_headers(), timeout=60)
     except:
         pass
 
@@ -284,7 +307,7 @@ total_times = []
 for i in range($RUNS):
     t0 = time.perf_counter()
     try:
-        r = requests.post(endpoint, json=payload, timeout=120, stream=True)
+        r = requests.post(endpoint, json=payload, headers=auth_headers(), timeout=120, stream=True)
         first_chunk = False
         for chunk in r.iter_content(chunk_size=1):
             if not first_chunk:
@@ -333,6 +356,7 @@ if [[ "$CATEGORY" == "all" ]] || [[ "$CATEGORY" == "throughput" ]]; then
     
     python3 -c "
 import requests, json, time, sys, statistics
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT/completions'
 # Prompt that will generate a decent amount of text
@@ -347,7 +371,7 @@ payload = {
 # Warmup
 for i in range(3):
     try:
-        requests.post(endpoint, json=payload, timeout=120)
+        requests.post(endpoint, json=payload, headers=auth_headers(), timeout=120)
     except:
         pass
 
@@ -357,7 +381,7 @@ for i in range($RUNS):
     t0 = time.perf_counter()
     token_count = 0
     try:
-        with requests.post(endpoint, json=payload, timeout=300, stream=True) as r:
+        with requests.post(endpoint, json=payload, headers=auth_headers(), timeout=300, stream=True) as r:
             buffer = ''
             for chunk in r.iter_content(chunk_size=1024):
                 buffer += chunk.decode('utf-8', errors='replace')
@@ -405,9 +429,14 @@ fi
 if [[ "$CATEGORY" == "all" || "$CATEGORY" == "workbench" || "$CATEGORY" == "quality" ]]; then
     section "Workbench Quality Suite (tier: $WB_TIER)"
     [[ "$CATEGORY" == "quality" ]] && info "'quality' now maps to the workbench suite (old manual files: --category quality-legacy)"
+    # Pass the probed served id so the manifest's engine.model is truthful
+    # (the collector re-probes /models itself for the weights root).
+    WB_MODEL_ARGS=()
+    [[ -n "$MODEL_ID" && "$MODEL_ID" != "unknown" ]] && WB_MODEL_ARGS=(--model "$MODEL_ID")
     WB_OUT=$(python3 scripts/workbench_collect.py \
         --tier "$WB_TIER" \
         --endpoint "$ENDPOINT" \
+        "${WB_MODEL_ARGS[@]}" \
         --candidate "$CANDIDATE" 2>&1) && WB_RC=0 || WB_RC=$?
     echo "$WB_OUT" | sed 's/^/  /' | tail -8
     WB_RUN_DIR=$(echo "$WB_OUT" | grep -o '"run_dir": "[^"]*"' | head -1 | cut -d'"' -f4 || true)
@@ -432,6 +461,7 @@ if [[ "$CATEGORY" == "quality-legacy" ]]; then
     # Code generation
     python3 -c "
 import requests, json
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT_COMPLETIONS'
 payload = {
@@ -441,7 +471,7 @@ payload = {
     'temperature': 0.3
 }
 try:
-    r = requests.post(endpoint, json=payload, timeout=120)
+    r = requests.post(endpoint, json=payload, headers=auth_headers(), timeout=120)
     resp = r.json()
     output = resp.get('choices', [{}])[0].get('text', 'ERROR: No response')
     with open('$OUTPUT_DIR/quality_code_gen.md', 'w') as f:
@@ -458,6 +488,7 @@ except Exception as e:
     # Refactoring
     python3 -c "
 import requests, json
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT_COMPLETIONS'
 payload = {
@@ -484,7 +515,7 @@ class EmailService:
     'temperature': 0.3
 }
 try:
-    r = requests.post(endpoint, json=payload, timeout=120)
+    r = requests.post(endpoint, json=payload, headers=auth_headers(), timeout=120)
     resp = r.json()
     output = resp.get('choices', [{}])[0].get('text', 'ERROR: No response')
     with open('$OUTPUT_DIR/quality_refactoring.md', 'w') as f:
@@ -501,6 +532,7 @@ except Exception as e:
     # Debugging
     python3 -c "
 import requests, json
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT_COMPLETIONS'
 payload = {
@@ -528,7 +560,7 @@ def process_files(directory):
     'temperature': 0.1
 }
 try:
-    r = requests.post(endpoint, json=payload, timeout=120)
+    r = requests.post(endpoint, json=payload, headers=auth_headers(), timeout=120)
     resp = r.json()
     output = resp.get('choices', [{}])[0].get('text', 'ERROR: No response')
     with open('$OUTPUT_DIR/quality_debugging.md', 'w') as f:
@@ -545,6 +577,7 @@ except Exception as e:
     # Tool calling
     python3 -c "
 import requests, json
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT/chat/completions'
 payload = {
@@ -588,7 +621,7 @@ payload = {
     'temperature': 0.1
 }
 try:
-    r = requests.post(endpoint, json=payload, timeout=120)
+    r = requests.post(endpoint, json=payload, headers=auth_headers(), timeout=120)
     resp = r.json()
     output = resp.get('choices', [{}])[0].get('message', {})
     with open('$OUTPUT_DIR/quality_tool_calling.md', 'w') as f:
@@ -605,6 +638,7 @@ except Exception as e:
     # Long-context needle-in-haystack
     python3 -c "
 import requests, json, random, string
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT/chat/completions'
 
@@ -647,7 +681,7 @@ payload = {
     'temperature': 0.0
 }
 try:
-    r = requests.post(endpoint, json=payload, timeout=300)
+    r = requests.post(endpoint, json=payload, headers=auth_headers(), timeout=300)
     resp = r.json()
     output = resp.get('choices', [{}])[0].get('message', {}).get('content', 'ERROR')
     with open('$OUTPUT_DIR/quality_long_context.md', 'w') as f:
@@ -674,6 +708,7 @@ if [[ "$CATEGORY" == "all" ]] || [[ "$CATEGORY" == "stress" ]]; then
     
     python3 -c "
 import requests, json, time, sys, threading, statistics
+from scripts.benchmark.http_auth import auth_headers
 
 endpoint = '$ENDPOINT/completions'
 payload = {
@@ -689,7 +724,7 @@ lock = threading.Lock()
 def do_request(idx):
     t0 = time.perf_counter()
     try:
-        r = requests.post(endpoint, json=payload, timeout=60)
+        r = requests.post(endpoint, json=payload, headers=auth_headers(), timeout=60)
         elapsed = time.perf_counter() - t0
         with lock:
             results['success'] += 1

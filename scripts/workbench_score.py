@@ -46,6 +46,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from scripts.benchmark.http_auth import auth_headers
+except ImportError:  # direct execution: scripts/ is sys.path[0]
+    from benchmark.http_auth import auth_headers
+
 BASE = Path("/home/chuck/homelab")
 DEFAULT_ROOT = BASE / "data/benchmarks/workbench/collected"
 LEADERBOARD = BASE / "data/benchmarks/workbench/leaderboard.jsonl"
@@ -68,7 +73,7 @@ def http_json(url: str, payload: dict | None = None, timeout: int = 300):
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(
         url, data=data,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **auth_headers()},
         method="POST" if payload is not None else "GET",
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:

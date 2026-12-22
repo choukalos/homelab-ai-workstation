@@ -58,10 +58,8 @@ mkdir -p "$STATE_DIR"
 # Mode → profiles mapping (must match preflight.sh and runtime modes doc)
 declare -A MODE_PROFILES
 # 2-GPU modes (add_card_plan.md Phase 3, 2026-11-21; Phase 4 2026-11-21):
-#   daily        — 2-GPU steady state: GPU 0 daily driver + GPU 1 (media XOR
-#                  copywriter). GPU 0 = the bumped 27B (Phase 4: mem-util 0.95,
-#                  seqs 5, 256K ctx); swapped to matrix-coder-flashnext if QNF
-#                  wins Phase 5.
+#   daily        — legacy qwen38 vLLM rollback: GPU 0 27B (Phase 4: mem-util
+#                  0.95, seqs 5, 256K ctx) + GPU 1 (media XOR copywriter).
 #   legacy-daily — rollback target: the smaller-footprint daily (matrix-coder-
 #                  partial — the 0.75 PARTIAL config that leaves ~14 GB on GPU 0
 #                  for the small media pipeline) + gemma4 + embeddings.
@@ -171,13 +169,13 @@ container_running() {
 # Check if a health endpoint is up
 health_check() {
     local endpoint="$1"
-    curl -sf --max-time 5 "$endpoint" &>/dev/null
+    basalt_http_get "$endpoint" 5 &>/dev/null
 }
 
 # Probe the native Basalt engine (NOT container-managed — experiment-basalt-*
 # profiles). Prints the served model name, or nothing if it is not running.
 basalt_probe() {
-    curl -sf --max-time 2 http://localhost:8001/v1/models 2>/dev/null \
+    basalt_http_get "http://localhost:8001/v1/models" 2 \
         | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null
 }
 
@@ -223,9 +221,9 @@ basalt_profile_unit() {
     [[ -n "$u" && "$u" != "None" ]] && echo "$u"
 }
 
-# Is the given USER unit active? (systemctl --user) Defaults to basalt-daily.
+# Is the given USER unit active? (systemctl --user); empty means not applicable.
 basalt_unit_active() {
-    systemctl --user is-active --quiet "${1:-basalt-daily}" 2>/dev/null
+    [[ -n "${1:-}" ]] && systemctl --user is-active --quiet "$1" 2>/dev/null
 }
 
 # Does a container with this name exist (running OR stopped)?
@@ -255,7 +253,7 @@ wait_healthy_url() {
         if health_check "$endpoint"; then
             if [[ -n "$expected_model" ]]; then
                 local models
-                models=$(curl -sf --max-time 3 "$endpoint" 2>/dev/null | python3 -c "
+                models=$(basalt_http_get "$endpoint" 3 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -274,14 +272,24 @@ except:
     return 1
 }
 
-# Free GPU 0 for an experiment window: stop the daily (KEEP the container so
-# `docker start qwen38` restores it fast). GPU 1 tenants (media pipeline,
-# ComfyUI, ollama copywriter) STAY UP — they run on the second card and
-# chuck wants copywriter access during the window (2026-12-20). If a
-# specific experiment hits the host RAM wall, stop GPU 1 tenants manually
-# for that window (model-manager media down).
+# Free GPU 0 for an experiment window: stop whichever primary is live — the
+# native Basalt daily in `main` mode or the legacy qwen38 vLLM container.
+# Keep the vLLM container so it can be restored quickly. GPU 1 tenants (media
+# pipeline, ComfyUI, ollama copywriter) STAY UP on the second card.
 basalt_free_gpu0() {
-    sub_section "Stopping daily (qwen38)..."
+    local current
+    current=$(current_mode)
+    if [[ "$current" == "main" ]] || basalt_unit_active basalt-daily; then
+        sub_section "Stopping Basalt daily (:8000)..."
+        systemctl --user stop basalt-daily 2>&1 | sed 's/^/    /' || true
+        if ! basalt_kill; then
+            echo -e "    ${RED}✗ Basalt would not die — aborting experiment start${NC}"
+            return 1
+        fi
+        echo -e "    ${GREEN}✓ Basalt daily stopped${NC}"
+    fi
+
+    sub_section "Stopping legacy vLLM daily (qwen38)..."
     if container_running "qwen38"; then
         docker stop qwen38 2>&1 | sed 's/^/    /'
         echo -e "    ${GREEN}✓ Stopped (container kept for fast restore)${NC}"
@@ -326,7 +334,7 @@ wait_healthy() {
         if container_running "$container" && health_check "$endpoint"; then
             if [[ -n "$expected_model" ]]; then
                 local models
-                models=$(curl -sf --max-time 3 "$endpoint" 2>/dev/null | python3 -c "
+                models=$(basalt_http_get "$endpoint" 3 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -540,7 +548,7 @@ cmd_init() {
             b=$(profile_backend "$p")
             [[ "$b" == "vllm" ]] && mode_vllm=true
             [[ "$b" == "ollama" ]] && mode_ollama=true
-            [[ "$b" == "comfyui" ]] && mode_comfyui=true
+            [[ "$b" == "comfyui" || "$b" == "media-pipeline" ]] && mode_comfyui=true
         done
         
         # Match: all three must agree
@@ -561,7 +569,7 @@ cmd_init() {
                 break
             fi
         done
-        _mserved=$(curl -sf --max-time 3 http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
+        _mserved=$(basalt_http_get "http://localhost:8000/v1/models" 3 | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
         [[ "$_mserved" == "$_mexp" ]] || detected_mode="unknown"
     fi
     
@@ -1070,7 +1078,7 @@ cmd_mode_switch() {
         local basalt_expected
         basalt_expected=$(profile_get "$target_basalt" "health.expected_model_name")
         local served_8000
-        served_8000=$(curl -sf --max-time 5 http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
+        served_8000=$(basalt_http_get "http://localhost:8000/v1/models" 5 | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
         if [[ -n "$served_8000" && "$served_8000" == "$basalt_expected" ]] && basalt_is_running; then
             basalt_action="keep (serving $served_8000)"
         else
@@ -1178,7 +1186,7 @@ cmd_mode_switch() {
         # (e.g. after a manual docker stop/start benchmark window), skip the start —
         # otherwise the port-8000 guard below would abort the switch forever.
         local served_now
-        served_now=$(curl -sf --max-time 5 http://localhost:8000/v1/models 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
+        served_now=$(basalt_http_get "http://localhost:8000/v1/models" 5 | python3 -c "import sys,json; d=json.load(sys.stdin); m=(d.get('data') or [{}])[0]; print(m.get('id') or '')" 2>/dev/null)
         if container_running "qwen38" && [[ -n "$vllm_expected" && "$served_now" == "$vllm_expected" ]]; then
             echo -e "    ${GREEN}✓ vLLM already running and serving '$served_now' — skipping start${NC}"
         elif [[ "$current_is_basalt_mode" == true ]] && container_exists "qwen38"; then
@@ -1253,7 +1261,7 @@ cmd_mode_switch() {
             echo -e "    ${GREEN}✓ Basalt daily healthy (serving: $basalt_expected)${NC}"
         else
             echo -e "    ${RED}✗ Basalt did not serve '$basalt_expected' within 300s — aborting switch (state NOT updated)${NC}"
-            echo -e "    ${RED}  Check: journalctl --user -u ${target_basalt_unit:-basalt-daily} / the wrapper log; restore the daily: docker start qwen38${NC}"
+            echo -e "    ${RED}  Check: journalctl --user -u ${target_basalt_unit:-basalt-daily} / the wrapper log; restore the previous mode: model-manager mode rollback${NC}"
             return 1
         fi
     fi
@@ -1586,7 +1594,7 @@ cmd_profile_validate() {
     # Port check
     if [[ -n "$port" && "$port" != "0" ]]; then
         if ss -tlnp 2>/dev/null | grep -q ":$port "; then
-            p "Port $port is available (in use)"
+            p "Port $port is in use by the active service"
         else
             w "Port $port is not listening"
         fi
@@ -1621,10 +1629,10 @@ cmd_health() {
 }
 
 cmd_health_quiet() {
-    # vLLM
+    # Primary Basalt (main) or vLLM (legacy daily)
     if health_check "http://localhost:8000/v1/models"; then
         local models
-        models=$(curl -sf --max-time 3 http://localhost:8000/v1/models 2>/dev/null | python3 -c "
+        models=$(basalt_http_get "http://localhost:8000/v1/models" 3 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -1632,9 +1640,9 @@ try:
 except:
     print('unknown')
 " 2>/dev/null)
-        echo -e "  ${GREEN}vLLM${NC}  : UP (port 8000, models: $models)"
+        echo -e "  ${GREEN}Primary${NC} : UP (port 8000, models: $models)"
     else
-        echo -e "  ${RED}vLLM${NC}  : DOWN"
+        echo -e "  ${RED}Primary${NC} : DOWN"
     fi
     
     # Ollama
@@ -1907,7 +1915,7 @@ cmd_judge() {
             section "Judge (pointer profile: models/profiles/judge.yaml)"
             local endpoint="http://localhost:8000/v1"
             local models
-            models=$(curl -sf --max-time 5 "$endpoint/models" 2>/dev/null | python3 -c "
+            models=$(basalt_http_get "$endpoint/models" 5 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)['data']
@@ -1985,9 +1993,11 @@ cmd_experiment_start() {
         echo -e "  Model:   ${BOLD}$model_path${NC}"
         echo ""
 
-        # Stop current vLLM
-        sub_section "Stopping current vLLM..."
-        stop_container "qwen38"
+        # Stop the current primary (Basalt main or legacy vLLM).
+        if ! basalt_free_gpu0; then
+            echo -e "  ${RED}Could not free GPU 0 — experiment NOT started${NC}"
+            return 1
+        fi
 
         # GPU 1 tenants (media pipeline, ComfyUI, ollama copywriter) stay up:
         # they run on the second card and chuck wants copywriter access during
@@ -2021,7 +2031,7 @@ cmd_experiment_start() {
         echo "    Waiting for experiment to initialize (container: $exp_container_name, port $exp_port)..."
         if wait_healthy "$exp_container_name" "http://localhost:${exp_port}/v1/models" "$exp_expected" 180; then
             local exp_model
-            exp_model=$(curl -sf --max-time 3 "http://localhost:${exp_port}/v1/models" 2>/dev/null | python3 -c "
+            exp_model=$(basalt_http_get "http://localhost:${exp_port}/v1/models" 3 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -2112,9 +2122,11 @@ except:
     local current
     current=$(current_mode)
     
-    # Safety: stop current vLLM first
-    sub_section "Stopping current vLLM..."
-    stop_container "qwen38"
+    # Safety: stop the current primary (Basalt main or legacy vLLM) first.
+    if ! basalt_free_gpu0; then
+        echo -e "  ${RED}Could not free GPU 0 — experiment NOT started${NC}"
+        return 1
+    fi
 
     # GPU 1 tenants (media pipeline, ComfyUI, ollama copywriter) stay up —
     # second card; see the named-profile path above (2026-12-20).
@@ -2179,7 +2191,7 @@ YAMLEOF
     echo "    Waiting for vLLM to initialize..."
     if wait_healthy "qwen38" "http://localhost:8000/v1/models" "" 180; then
         local exp_model
-        exp_model=$(curl -sf --max-time 3 http://localhost:8000/v1/models 2>/dev/null | python3 -c "
+        exp_model=$(basalt_http_get "http://localhost:8000/v1/models" 3 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -2383,7 +2395,7 @@ cmd_experiment_switch() {
     echo "    Waiting for experiment to initialize (container: $new_exp_container, port $new_exp_port)..."
     if wait_healthy "$new_exp_container" "http://localhost:${new_exp_port}/v1/models" "$new_exp_expected" 180; then
         local exp_model
-        exp_model=$(curl -sf --max-time 3 "http://localhost:${new_exp_port}/v1/models" 2>/dev/null | python3 -c "
+        exp_model=$(basalt_http_get "http://localhost:${new_exp_port}/v1/models" 3 | python3 -c "
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -2534,8 +2546,16 @@ cmd_basalt_start() {
         echo -e "  ${RED}Profile $profile is not a basalt backend — use: experiment start --profile $profile${NC}"
         return 1
     fi
-    if basalt_is_running; then
-        echo -e "  ${RED}Basalt is already running on :$BASALT_PORT. Stop it first: model-manager basalt stop${NC}"
+    local current
+    current=$(current_mode)
+    # The production daily is also Basalt, but it is safe to stop it for an
+    # experiment window. Reject an actual active experiment instead.
+    if basalt_is_running && [[ "$current" != "main" ]]; then
+        echo -e "  ${RED}Basalt experiment is already running on :$BASALT_PORT. Stop it first: model-manager basalt stop${NC}"
+        return 1
+    fi
+    if basalt_is_running && [[ -n "$(basalt_active_profile)" ]]; then
+        echo -e "  ${RED}Basalt experiment state is active. Stop it first: model-manager basalt stop${NC}"
         return 1
     fi
 
@@ -2544,7 +2564,6 @@ cmd_basalt_start() {
     echo -e "  Card:    GPU 0 (RTX PRO 5000 72 GB) — daily stopped for the window"
     echo ""
 
-    local current
     current=$(current_mode)
     if [[ "$force" != true ]]; then
         echo -e "${BOLD}This stops the daily until 'basalt stop' (GPU 1 tenants stay up). Proceed?${NC}"
@@ -2559,14 +2578,19 @@ cmd_basalt_start() {
         stop_container "$old_exp_container"
     fi
 
-    basalt_free_gpu0
+    if ! basalt_free_gpu0; then
+        echo -e "  ${RED}Could not free GPU 0 — experiment NOT started${NC}"
+        return 1
+    fi
 
     if [[ "$current" != "unknown" && "$current" != "none" ]]; then
         set_last_mode "$current"
     fi
 
     if ! cmd_basalt_prepare "$profile"; then
-        echo -e "  ${RED}Prepare failed. Restore the daily when ready: docker start qwen38${NC}"
+        echo -e "  ${RED}Prepare failed. Restoring previous mode: $current${NC}"
+        rm -f "$BASALT_STATE_FILE"
+        cmd_mode_switch --yes "$current" || true
         return 1
     fi
 
@@ -2585,7 +2609,7 @@ cmd_basalt_start() {
         echo -e "    ${GREEN}✓ Basalt serving: $(basalt_probe)${NC}"
     else
         echo -e "    ${RED}✗ Basalt did not serve '$expected' within 300s — check: tail -50 $log_file${NC}"
-        echo -e "    ${YELLOW}Restore daily: docker start qwen38${NC}"
+        echo -e "    ${YELLOW}Restore the previous mode: model-manager basalt stop${NC}"
         return 1
     fi
 
@@ -2593,7 +2617,7 @@ cmd_basalt_start() {
     # (2026-12-20 incident: a run labeled basalt-qwen4-35b actually served 27B
     # because the config swap was skipped — the manifest caught it. This gate
     # makes that failure mode impossible through model-manager.)
-    if ! curl -sf --max-time 5 "http://localhost:$BASALT_PORT/v1/models" | grep -qi "$expected"; then
+    if ! basalt_http_get "http://localhost:$BASALT_PORT/v1/models" 5 | grep -qi "$expected"; then
         echo -e "    ${RED}✗ GATE FAILED: served model does not match '$expected' — do NOT benchmark.${NC}"
         return 1
     fi
@@ -2612,11 +2636,11 @@ cmd_basalt_start() {
     echo -e "  Log:      $log_file"
     echo ""
     echo "  Benchmark: ${BOLD}./scripts/benchmark.sh --endpoint http://localhost:$BASALT_PORT/v1 --candidate <name> --wb-tier full --variant <name>${NC}"
-    echo "  Done:      ${BOLD}model-manager basalt stop${NC}   (restores the daily)"
+    echo "  Done:      ${BOLD}model-manager basalt stop${NC}   (restores the previous mode)"
     return 0
 }
 
-# Stop Basalt, restore the daily, clear experiment state.
+# Stop the Basalt experiment, restore the previous mode, clear experiment state.
 cmd_basalt_stop() {
     local force=false
     [[ "${1:-}" == "--yes" || "${1:-}" == "-y" || "${1:-}" == "--force" ]] && force=true
@@ -2639,20 +2663,6 @@ cmd_basalt_stop() {
     fi
     echo -e "  ${GREEN}✓ Basalt stopped${NC}"
 
-    sub_section "Restoring daily (docker start qwen38)..."
-    if container_running "qwen38"; then
-        echo -e "  ${CYAN}qwen38 already running${NC}"
-    else
-        docker start qwen38 2>&1 | sed 's/^/  /'
-    fi
-    echo "  Waiting for daily health on :8000..."
-    if wait_healthy_url "http://localhost:8000/v1/models" "" 180; then
-        echo -e "  ${GREEN}✓ Daily restored${NC}"
-    else
-        echo -e "  ${RED}✗ Daily did not come up — check: docker logs qwen38${NC}"
-        return 1
-    fi
-
     local exp
     exp=$(active_experiment)
     if [[ "$exp" != "none" && "$exp" != "" ]]; then
@@ -2660,11 +2670,21 @@ cmd_basalt_stop() {
         clear_active_experiment
     fi
     rm -f "$BASALT_STATE_FILE"
+
+    # Restore the mode that was active before the experiment. In particular,
+    # the production daily is now Basalt `main`, not the legacy qwen38 vLLM
+    # container. Reuse the normal switch path so the unit, container, health
+    # gate, and active-profile state all agree with the restored mode.
     local restore_mode
     restore_mode=$(last_mode)
-    [[ -z "$restore_mode" || "$restore_mode" == "none" ]] && restore_mode="daily"
-    set_mode "$restore_mode"
-    log_switch "experiment (basalt)" "$restore_mode" "success"
+    if [[ -z "$restore_mode" || "$restore_mode" == "none" || "$restore_mode" == "experiment" ]]; then
+        restore_mode="main"
+    fi
+    sub_section "Restoring $restore_mode mode..."
+    if ! cmd_mode_switch --yes "$restore_mode"; then
+        echo -e "  ${RED}✗ Could not restore $restore_mode — inspect the switch output above${NC}"
+        return 1
+    fi
     echo ""
     echo -e "  ${GREEN}✓ Back to $restore_mode mode${NC}"
     return 0
@@ -2734,8 +2754,10 @@ usage() {
     echo "Modes: daily main legacy-daily qwen-coder llms experiment images"
 }
 
-# Load env
+# Load env and the shared authenticated-probe helper.
 load_env
+# shellcheck source=scripts/basalt-auth.sh
+source "$SCRIPTS_DIR/basalt-auth.sh"
 
 if [[ $# -lt 1 ]]; then
     usage

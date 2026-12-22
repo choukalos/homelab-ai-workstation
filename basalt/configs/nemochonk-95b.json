@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "/home/chuck/data/models/basalt/models/Mistral-5-Nano-Preview-MXFP4.basalt",
+      "alias": "nemochonk-95b-mxfp4",
+      "gpu": "0",
+      "max-context": 262144,
+      "kv": "int8",
+      "spec": 4
+    }
+  ],
+  "server": { "host": "127.0.0.1", "port": 8001 }
+}

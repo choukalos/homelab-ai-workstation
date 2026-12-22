@@ -1,5 +1,5 @@
-# matrix-coder — Primary daily model
-# Status: ACTIVE
+# matrix-coder — Legacy vLLM daily / rollback model
+# Status: ROLLBACK (production daily is matrix-main / mode main since 2026-12-21)
 # 2026-08-24: Promoted Qwen3.8-27B NVFP4 from experiment-qwen38-27b-nvfp4
 #            (replaces Lorbus/Qwen3.6-27b-int4-AutoRound + MTP)
 

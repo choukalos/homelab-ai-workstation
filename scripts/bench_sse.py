@@ -37,6 +37,11 @@ import time
 
 import requests
 
+try:
+    from scripts.benchmark.http_auth import auth_headers
+except ImportError:  # direct execution with scripts/ on sys.path
+    from benchmark.http_auth import auth_headers
+
 
 def filler_prompt(tokens: int, question: str) -> str:
     """~`tokens` tokens of repetitive filler + a short question (4 chars/token,
@@ -83,7 +88,8 @@ def stream_chat(endpoint: str, model: str, messages: list, max_tokens: int,
         t0 = time.perf_counter()
         first = None
         try:
-            with requests.post(chat, json=payload, timeout=timeout, stream=True) as r:
+            with requests.post(chat, json=payload, headers=auth_headers(),
+                               timeout=timeout, stream=True) as r:
                 out["status"] = r.status_code
                 if r.status_code != 200:
                     out["error"] = r.content[:2000].decode("utf-8", "replace")

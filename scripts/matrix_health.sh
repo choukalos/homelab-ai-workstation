@@ -9,6 +9,12 @@ set -euo pipefail
 
 BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="$BASE_DIR/state"
+ENV_FILE="$BASE_DIR/.env"
+
+# Basalt's daily endpoint requires the same key as the systemd unit.
+# shellcheck source=scripts/basalt-auth.sh
+source "$BASE_DIR/scripts/basalt-auth.sh"
+load_basalt_env "$ENV_FILE"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -24,7 +30,7 @@ fi
 # Helper functions
 check_http() {
     local url="$1" timeout="${2:-3}"
-    curl -sf --max-time "$timeout" "$url" &>/dev/null
+    basalt_http_get "$url" "$timeout" &>/dev/null
 }
 
 # Gather data
@@ -36,7 +42,7 @@ vllm_status="down"
 vllm_models=""
 if check_http "http://localhost:8000/v1/models"; then
     vllm_status="up"
-    vllm_models=$(curl -sf --max-time 3 http://localhost:8000/v1/models 2>/dev/null | python3 -c "
+    vllm_models=$(basalt_http_get "http://localhost:8000/v1/models" 3 | python3 -c "
 import sys, json
 data = json.load(sys.stdin)
 models = [m['id'] for m in data.get('data', [])]
@@ -72,7 +78,8 @@ if check_http "http://localhost:9400/metrics"; then
 fi
 
 # GPU data
-gpu_data=$(nvidia-smi --query-gpu=name,temperature.gpu,memory.used,memory.total,utilization.gpu,power.draw --format=csv,noheader,nounits 2>/dev/null || echo "N/A,,0,0,0,0")
+# Report GPU 0 in the scalar JSON fields; the second GPU is tracked by preflight.
+gpu_data=$(nvidia-smi --id 0 --query-gpu=name,temperature.gpu,memory.used,memory.total,utilization.gpu,power.draw --format=csv,noheader,nounits 2>/dev/null || echo "N/A,,0,0,0,0")
 gpu_name=$(echo "$gpu_data" | cut -d',' -f1)
 gpu_temp=$(echo "$gpu_data" | cut -d',' -f2)
 gpu_mem_used=$(echo "$gpu_data" | cut -d',' -f3)
@@ -152,7 +159,7 @@ else
     echo -e "${CYAN}Matrix Health — $(date -u +%Y-%m-%dT%H:%M:%SZ)${NC}"
     echo -e "Mode: ${CYAN}$mode${NC}"
     echo ""
-    echo -e "  vLLM  : $(color $vllm_status)"
+    echo -e "  Primary : $(color $vllm_status)"
     [[ -n "$vllm_models" && "$vllm_models" != "none" ]] && echo -e "          ($vllm_models, port 8000)"
     echo -e "  Ollama: $(color $ollama_status)"
     [[ -n "$ollama_models" && "$ollama_models" != "none" ]] && echo -e "          ($ollama_models, port 11434)"

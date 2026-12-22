@@ -1,5 +1,5 @@
 # matrix-main — New daily driver (NemoChonk 95B MXFP4 on Basalt v0.10.0)
-# Status: ACTIVE (Phase 0 prep 2026-12-21; swap window pending)
+# Status: ACTIVE — production daily since 2026-12-21
 # Replaces matrix-coder (qwen38 vLLM 27B) as the port-8000 daily driver.
 #
 # Native Basalt engine — no container. Served model name (nemochonk-95b-mxfp4)
@@ -23,7 +23,7 @@ model:
 
 launch:
   container: none        # native engine — no container
-  compose: "(none — native engine)"
+  compose: none
   basalt_config: basalt/configs/nemochonk-95b-daily.json
   unit: basalt-daily     # USER unit (systemctl --user) — the production start/stop path
   port: 8000
@@ -36,8 +36,8 @@ compatible_modes:
   - main
 
 notes:
-  - "Phase 0 (B of 2) prep 2026-12-21: profile + mode 'main' + basalt backend in the model-manager switch path; swap window = loginctl enable-linger chuck + systemctl --user enable basalt-daily.service + flip qwen38 restart policy to 'no' + model-manager mode switch --yes main"
-  - "Forward switch (daily→main): docker stop qwen38 (container kept), systemctl --user start basalt-daily, verify :8000 serves nemochonk-95b-mxfp4"
-  - "Reverse switch (main→daily): systemctl --user stop basalt-daily (pkill fallback), docker start qwen38, verify :8000 serves qwen38-27b"
+  - "Promoted to the production daily 2026-12-21: mode 'main', native Basalt on :8000, and basalt-daily user unit are live. See docs/basalt_daily_swap_runbook.md."
+  - "Forward switch (legacy daily→main): stop qwen38 (container kept), systemctl --user start basalt-daily, verify :8000 serves nemochonk-95b-mxfp4 with BASALT_API_KEY"
+  - "Reverse switch (main→legacy daily): scripts/basalt-daily-rollback.sh (stops Basalt and starts qwen38); verify :8000 serves qwen38-27b"
   - "Pack: official author pack jesdga/Mistral-5-Nano-Preview-MXFP4.basalt (59.2 GB, sha256-verified 2026-12-20; see experiment-mistral5-nemochonk-95b-mxfp4.yaml)"
   - "Config: basalt/configs/nemochonk-95b-daily.json (port 8000, ctx 262144, kv int8, spec 4, max-running 4, vision dynamic) — validated with `basalt config check`"
