@@ -19,7 +19,7 @@ Stages (sequential, one process per job):
               (on transposed note events when --transpose/--target-key given)
   6.5 chords  [chord_style] as_detected|triads|power; [capo] capo suggestion;
               [shape_hints] per-chord fingering hints (open/E-barre/A-barre/power)
-  7 polish    vLLM matrix-coder (validated; deterministic fallback on rejection)
+  7 polish    primary LLM / Basalt matrix-main (validated; deterministic fallback on rejection)
 
 Design principle (binding): tab DATA (string/fret per note, chords, sections,
 note events) is computed deterministically from the audio. The LLM only labels
@@ -817,8 +817,9 @@ def _words_of(text):
     return {_strip_accents(w) for w in re.findall(r"[a-z0-9']+", _strip_accents(text).lower())}
 
 
-def _llm_polish(analysis, sections, raw_lines, vllm_url, vllm_model):
-    """Single matrix-coder call (thinking OFF). Returns (polish, usage) or
+def _llm_polish(analysis, sections, raw_lines, vllm_url, vllm_model,
+                vllm_api_key=""):
+    """Single primary-LLM call (thinking OFF). Returns (polish, usage) or
     (None, None) on any failure — the caller ships the deterministic fallback."""
     compact = {"title": None, "key": analysis["key"], "bpm": analysis["bpm"],
                "sections": []}
@@ -863,8 +864,10 @@ def _llm_polish(analysis, sections, raw_lines, vllm_url, vllm_model):
         "temperature": 0.2, "max_tokens": 16000,
         "chat_template_kwargs": {"enable_thinking": False},
     }).encode()
-    req = urllib.request.Request(vllm_url, data=body,
-                                 headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if vllm_api_key:
+        headers["Authorization"] = f"Bearer {vllm_api_key}"
+    req = urllib.request.Request(vllm_url, data=body, headers=headers)
     with urllib.request.urlopen(req, timeout=600) as r:
         resp = json.loads(r.read())
     text = resp["choices"][0]["message"]["content"].strip()
@@ -1073,8 +1076,14 @@ def main():
     whisper_model = a.whisper_model or os.environ.get("MEDIA_TRANSCRIBE_WHISPER_MODEL", "large-v3")
     whisper_device = a.whisper_device or os.environ.get("MEDIA_TRANSCRIBE_WHISPER_DEVICE", "cuda")
     demucs_model = a.demucs_model or os.environ.get("MEDIA_TRANSCRIBE_DEMUCS_MODEL", "htdemucs")
-    vllm_url = a.vllm_url or os.environ.get("MEDIA_TRANSCRIBE_VLLM_URL", "http://192.168.4.55:8000/v1/chat/completions")
-    vllm_model = a.vllm_model or os.environ.get("MEDIA_TRANSCRIBE_VLLM_MODEL", "qwen38-27b")
+    vllm_url = (a.vllm_url or os.environ.get("MEDIA_TRANSCRIBE_VLLM_URL")
+                or os.environ.get("MEDIA_PRIMARY_URL")
+                or "http://192.168.4.55:8000/v1/chat/completions")
+    vllm_model = (a.vllm_model or os.environ.get("MEDIA_TRANSCRIBE_VLLM_MODEL")
+                  or os.environ.get("MEDIA_PRIMARY_MODEL", "nemochonk-95b-mxfp4"))
+    vllm_api_key = (os.environ.get("MEDIA_TRANSCRIBE_VLLM_API_KEY")
+                    or os.environ.get("MEDIA_PRIMARY_API_KEY")
+                    or os.environ.get("BASALT_API_KEY", ""))
     source_display = a.source_display or a.path
     # one-time model downloads land in the shared (host-persistent) HF cache dir
     os.environ.setdefault("HF_HOME", "/comfy/mnt/HF")
@@ -1292,7 +1301,8 @@ def main():
 
     # 7. polish (LLM; never blocks the job)
     try:
-        polish, usage = _llm_polish(analysis, sections, raw_lines, vllm_url, vllm_model)
+        polish, usage = _llm_polish(analysis, sections, raw_lines, vllm_url,
+                                    vllm_model, vllm_api_key)
     except Exception as e:
         log(f"polish: LLM call failed ({e}); using deterministic fallback")
         polish, usage = None, None

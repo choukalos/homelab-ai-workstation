@@ -1,7 +1,7 @@
 """Media pipeline API — GPU-host orchestrator for the remote media-mcp server.
 
 Flows (each returns a job_id; poll GET /jobs/{id}):
-  POST /storyboard   brief -> shot list (VLLM, no GPU)
+  POST /storyboard   brief -> shot list (primary LLM, no GPU)
   POST /images       text -> image (Qwen-Image-2512 GGUF + Lightning LoRA)
   POST /images/edit  image+text -> image (Qwen-Image-Edit-2511)
   POST /shots        keyframe+text -> video clip (LTXV 2B I2V)
@@ -79,8 +79,7 @@ JOB_DIR = RUN_DIR / "media_jobs"
 JOB_DIR_CONTAINER = "/comfy/mnt/media_jobs"  # same dir, container path
 COMFY_INPUT = Path("/home/chuck/data/comfyui/basedir/input")
 COMFY_OUTPUT = Path("/home/chuck/data/comfyui/basedir/output")
-VLLM = "http://127.0.0.1:8000/v1/chat/completions"
-VLLM_MODEL = "qwen38-27b"
+# Primary LLM settings are initialized after load_dotenv() below.
 CONTAINER = "comfyui_backend"
 WORKERS = "/comfy/mnt/media_workers"
 WORKER_PY = {
@@ -139,6 +138,15 @@ def load_dotenv(path: str | None = None) -> None:
 
 
 load_dotenv()  # must run before MAX_CONCURRENT_JOBS is read below
+
+# The primary LLM is Basalt's matrix-main daily. Basalt expects the served
+# model ID (nemochonk-95b-mxfp4); matrix-main is the Thor/LiteLLM alias.
+VLLM = os.environ.get(
+    "MEDIA_PRIMARY_URL", "http://127.0.0.1:8000/v1/chat/completions")
+VLLM_MODEL = os.environ.get(
+    "MEDIA_PRIMARY_MODEL", "nemochonk-95b-mxfp4")
+VLLM_API_KEY = (os.environ.get("MEDIA_PRIMARY_API_KEY")
+                or os.environ.get("BASALT_API_KEY", ""))
 
 # projects reads MEDIA_PROJECTS_ROOT / MEDIA_NAS_ROOT at import time, so it
 # must be imported AFTER load_dotenv() (same reason as metering below).
@@ -539,12 +547,20 @@ def copy_comfy_outputs(jid: str, outputs: dict, prefix_filter: str = "") -> list
     return paths
 
 
-def run_worker(worker: str, args: list[str], timeout: float = 3600) -> str:
+def run_worker(worker: str, args: list[str], timeout: float = 3600,
+               env_keys: tuple[str, ...] = ()) -> str:
     """Run a worker script inside the comfyui container (GPU work).
     Worker stdout is logged on success too — the stage/coverage lines
-    (e.g. transcribe's pitch-contour coverage) are the only job trace."""
+    (e.g. transcribe's pitch-contour coverage) are the only job trace.
+    env_keys are inherited by name from this process; secret values never
+    appear in the worker command line."""
     py = WORKER_PY.get(worker, "/comfy/mnt/venv/bin/python")
-    cmd = ["docker", "exec", "-u", "comfy", CONTAINER, py, f"{WORKERS}/{worker}"] + args
+    cmd = ["docker", "exec", "-u", "comfy"]
+    for key in env_keys:
+        if os.environ.get(key):
+            # With no =value, the Docker CLI inherits KEY from this process.
+            cmd += ["-e", key]
+    cmd += [CONTAINER, py, f"{WORKERS}/{worker}"] + args
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError(f"worker failed: {r.stderr[-2000:]}")
@@ -710,7 +726,10 @@ def flow_storyboard(payload: dict, jid: str):
                      {"role": "user", "content": f"Brief: {brief}"}],
         "temperature": 0.7, "max_tokens": 16000,
     }).encode()
-    req = urllib.request.Request(VLLM, data=body, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if VLLM_API_KEY:
+        headers["Authorization"] = f"Bearer {VLLM_API_KEY}"
+    req = urllib.request.Request(VLLM, data=body, headers=headers)
     with urllib.request.urlopen(req, timeout=300) as r:
         resp = json.loads(r.read())
     text = resp["choices"][0]["message"]["content"]
@@ -724,9 +743,9 @@ def flow_storyboard(payload: dict, jid: str):
     data = json.loads(text)
     out = JOB_DIR / jid / "storyboard.json"
     out.write_text(json.dumps(data, indent=2))
-    # Real token usage from vLLM (metering prices storyboard at the live
-    # matrix-coder rate). prompt_tokens_details is null on this vLLM build,
-    # so no cached-token split.
+    # Real token usage from the primary LLM (metering prices storyboard at
+    # the configured primary-model rate). prompt_tokens_details is null on
+    # this build, so no cached-token split.
     return {"storyboard": str(out), "n_shots": len(data.get("shots", [])),
             "usage": resp.get("usage") or {}}
 
@@ -1041,14 +1060,17 @@ def flow_transcribe(payload: dict, jid: str):
             "--demucs-model", os.environ.get("MEDIA_TRANSCRIBE_DEMUCS_MODEL", "htdemucs"),
             "--max-fret", os.environ.get("MEDIA_TRANSCRIBE_MAX_FRET", "15"),
             "--min-section-s", os.environ.get("MEDIA_TRANSCRIBE_MIN_SECTION_S", "4"),
-            # vLLM is reached via the host LAN IP from inside the comfyui container
-            # (the pipeline container itself is host-net; the worker is not).
+            # The worker runs inside comfyui_backend, so its default URL uses
+            # the host LAN address. The API key is inherited by name by
+            # run_worker; it is never placed in these arguments.
             "--vllm-url", os.environ.get("MEDIA_TRANSCRIBE_VLLM_URL",
                                          "http://192.168.4.55:8000/v1/chat/completions"),
             "--vllm-model", os.environ.get("MEDIA_TRANSCRIBE_VLLM_MODEL", VLLM_MODEL)]
     _ensure_vram_headroom("transcribe", jid)
     timeout = int(os.environ.get("MEDIA_TRANSCRIBE_TIMEOUT_S", "1800"))
-    run_worker("transcribe_worker.py", args, timeout=timeout)
+    run_worker("transcribe_worker.py", args, timeout=timeout,
+               env_keys=("MEDIA_PRIMARY_API_KEY", "MEDIA_TRANSCRIBE_VLLM_API_KEY",
+                         "BASALT_API_KEY"))
     return {"analysis": str(out_host / "analysis.json"),
             "tab": str(out_host / "tab.md"),
             "lyrics": str(out_host / "lyrics.txt"),

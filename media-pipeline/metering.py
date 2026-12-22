@@ -4,8 +4,8 @@ Design (contract: docs/matrix_media_pipeline_api.md §5):
   * Work units: steps×MP (images), frames×MP (video), output audio seconds
     (tts/music/sfx). Output artifacts are measured (ffprobe / image headers)
     where the payload doesn't carry the values.
-  * Storyboard: real vLLM tokens (from the API response `usage`), priced at the
-    live LiteLLM matrix-coder nominal rate.
+  * Storyboard: real primary-LLM tokens (from the API response `usage`), priced
+    at the configured primary-model rate (legacy rate env names are retained).
   * Cost = work_units × rate(kind) — full-cost rates (electricity + GPU
     amortization), calibrated per spec §5.
   * Emission: Prometheus /metrics + durable jobs.jsonl. Everything here is
@@ -16,8 +16,8 @@ Config (env — loaded by server.load_dotenv from /home/chuck/homelab/.env):
   MEDIA_PRICE_MPPIX_STEP_USD   $ per (step × megapixel)
   MEDIA_PRICE_MPPIX_FRAME_USD  $ per (frame × megapixel)
   MEDIA_PRICE_AUDIO_SEC_USD    $ per output audio second
-  MEDIA_MATRIX_CODER_IN_USD    live thor LiteLLM rate, $/input token
-  MEDIA_MATRIX_CODER_OUT_USD   live thor LiteLLM rate, $/output token
+  MEDIA_MATRIX_CODER_IN_USD    primary-rate override (legacy name), $/input token
+  MEDIA_MATRIX_CODER_OUT_USD   primary-rate override (legacy name), $/output token
 """
 import json
 import os
@@ -49,8 +49,9 @@ PRICE_AUDIO_SEC = _env_f("MEDIA_PRICE_AUDIO_SEC_USD", 0.0005)
 # transcribe: placeholder rate (spec §8) — same order as the audio rate; calibrate
 # after the first real runs (energy-based) and report back to Thor.
 PRICE_TRANSCRIBE_SEC = _env_f("MEDIA_PRICE_TRANSCRIBE_SEC_USD", 3.1e-5)
-CODER_IN = _env_f("MEDIA_MATRIX_CODER_IN_USD", 0.00000075)
-CODER_OUT = _env_f("MEDIA_MATRIX_CODER_OUT_USD", 0.0000045)
+# Current matrix-main / nemochonk-95b-mxfp4 rates ($/token).
+CODER_IN = _env_f("MEDIA_MATRIX_CODER_IN_USD", 0.000003)
+CODER_OUT = _env_f("MEDIA_MATRIX_CODER_OUT_USD", 0.000015)
 
 JOB_DIR = Path("/home/chuck/data/comfyui/run/media_jobs")
 METRICS_DIR = JOB_DIR / "metrics"
@@ -63,7 +64,7 @@ RUN_DIR = "/home/chuck/data/comfyui/run"
 MNT = "/comfy/mnt"  # RUN_DIR as seen from inside the container
 
 MODEL_BY_FLOW = {
-    "storyboard": "qwen38-27b",
+    "storyboard": os.environ.get("MEDIA_PRIMARY_MODEL", "nemochonk-95b-mxfp4"),
     # images / images_edit are resolved per job (qwen21 vs legacy) — see _model_for()
     "shots": "ltxv-2b-0.9.6-distilled",
     "tts": "xtts-v2",
