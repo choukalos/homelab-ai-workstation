@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# backup-models.sh — Track 2: production model set, occasional (on-demand).
+# backup-models.sh — Track 2: durable model-weight set, occasional (on-demand).
 #
 # Manifest-driven: rsyncs exactly the paths in model_manifest.txt
-# (~110 GB). Same --link-dest rotation as Track 1; keep 2 snapshots
-# (current + previous model set for rollback).
+# (currently several hundred GB). Same --link-dest rotation as Track 1; keep
+# 2 snapshots (current + previous model set for rollback).
 #
 # Usage: backup-models.sh [--dry-run]
 #   --dry-run: rsync no-op (still verifies setup, mount, and free space).
@@ -38,15 +38,11 @@ load_manifest() {
   done
 }
 
-# Fail fast if any manifest file is unreadable to this user (e.g. a model-cache
-# file created 0600 by another uid — observed 2026-09-27 with an HF cache file
-# owned by the ComfyUI container uid). Without this, rsync dies mid-run with a
-# cryptic code 23 after partially writing the snapshot.
-check_readable() {
-  local unreadable broken
-  unreadable=$(find "${SOURCES[@]}" -type f ! -readable 2>/dev/null) || true
-  [[ -z "$unreadable" ]] || die "unreadable source files (rsync would fail with code 23) — fix perms (chmod a+r) or remove from manifest:
-$unreadable"
+# Check source integrity before transferring. Readability is deliberately not
+# checked as the backup user: check_setup has already verified the privileged
+# root rsync wrapper, which can read root-owned/0600 files that this user cannot.
+check_sources() {
+  local broken
   # Broken symlinks are fatal with -L ("symlink has no referent") — they were
   # found in the models dir as stale .gitkeep links to /opt/storage (removed
   # 2026-09-27); catch any that reappear.
@@ -60,7 +56,7 @@ main() {
   acquire_lock "$TRACK"
   check_setup
   load_manifest
-  check_readable
+  check_sources
   ensure_mounted
   require_free_space "$BACKUP_ROOT" "$MODELS_MIN_FREE_GB" "$TRACK"
 

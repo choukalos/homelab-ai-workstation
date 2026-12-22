@@ -2,10 +2,11 @@
 # backup-routine.sh — Track 1: routine data, weekly (cron, Sunday 03:00).
 #
 # Scope (per docs/matrix_backup.md):
-#   data/media/projects                          — finished deliverables
-#   data/comfyui/basedir/{input,output,user,config}
-# Excluded by construction: media_jobs (14-day retention, re-runnable),
-# data/logs (empty), homelab repo (on GitHub), model caches (Track 2).
+#   data/media                                   — projects, generated/audio deliverables
+#   data/comfyui/basedir/{input,output,user,config,custom_nodes}
+# Excluded by construction: ComfyUI run/temp (runtime/14-day retention),
+# data/logs, homelab repo (on GitHub), model caches (Track 2), and the
+# temporary /home/chuck/workspace tree (daily cleanup cron).
 #
 # Snapshot: $BACKUP_ROOT/routine/YYYY-MM-DD/ (hardlink rotation, keep 4).
 # Usage: backup-routine.sh [--dry-run]
@@ -21,11 +22,12 @@ DRY_RUN=0
 [[ "${1:-}" == "--dry-run" ]] && DRY_RUN=1
 
 SOURCES=(
-  "$DATA_ROOT/media/projects"
+  "$DATA_ROOT/media"
   "$DATA_ROOT/comfyui/basedir/input"
   "$DATA_ROOT/comfyui/basedir/output"
   "$DATA_ROOT/comfyui/basedir/user"
   "$DATA_ROOT/comfyui/basedir/config"
+  "$DATA_ROOT/comfyui/basedir/custom_nodes"
 )
 
 main() {

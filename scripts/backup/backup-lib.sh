@@ -94,6 +94,14 @@ prev_snapshot() { # $1=snap_root $2=today
   ( cd "$root" && ls -1 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort | awk -v t="$today" '$0 < t' | tail -1 ) || true
 }
 
+# Latest dated snapshot (empty string if none). Used by restore when no date
+# is supplied; keep this separate from prev_snapshot, which excludes today.
+latest_snapshot() { # $1=snap_root
+  local root="$1"
+  [[ -d "$root" ]] || { echo ""; return 0; }
+  ( cd "$root" && ls -1 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort | tail -1 ) || true
+}
+
 # Rsync one source into the snapshot, mirroring its path under DATA_ROOT.
 # $4 = dry-run (0/1). With --link-dest, unchanged files become hardlinks to
 # the previous snapshot (zero extra disk); changed/new files take real space.

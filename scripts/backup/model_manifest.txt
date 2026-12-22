@@ -1,18 +1,18 @@
-# model_manifest.txt — Track 2: production model set.
+# model_manifest.txt — Track 2: durable model-weight set.
 # One absolute path per line; must live under $DATA_ROOT (/home/chuck/data).
-# Edit when the production set changes. backup-models.sh rsyncs exactly these.
+# Parent directories are intentional: newly downloaded packs/models in these
+# directories are included on the next run.
 #
-# Confirmed live set 2026-07-15 (see backup_todo.md). ~109 GB.
-# 2026-09-26 build decision: checkpoints (6 GB) INCLUDED — remove its line
-# to exclude (open item #2 resolved in the safe direction).
-
+# 2026-12-22 refresh: adds the Basalt packs, retained Qwen4/GGUF experiments,
+# the live Ollama model store, and all ComfyUI model categories. Excludes
+# runtime/temp data, caches, private keys, and partial downloads.
+#
+# Existing production rollback: unsloth Qwen3.8-27B-NVFP4.
 /home/chuck/data/models/hub/models--unsloth--Qwen3.8-27B-NVFP4
-/home/chuck/data/comfyui/basedir/models/diffusion_models
-/home/chuck/data/comfyui/basedir/models/text_encoders
-/home/chuck/data/comfyui/basedir/models/acestep
-/home/chuck/data/comfyui/basedir/models/checkpoints
-/home/chuck/data/comfyui/basedir/models/mmaudio
-/home/chuck/data/comfyui/basedir/models/SEEDVR2
-/home/chuck/data/comfyui/basedir/models/vae
-/home/chuck/data/comfyui/basedir/models/loras
-/home/chuck/data/comfyui/basedir/models/tts
+/home/chuck/data/models/hub/models--cyankiwi--gemma-4-26B-A4B-it-AWQ-4bit
+/home/chuck/data/models/basalt/models
+/home/chuck/data/models/qwen4-35b-a3b-fp8
+/home/chuck/data/models/qwen4-35b-a3b-q8_0
+/home/chuck/data/models/gguf
+/home/chuck/data/ollama/models
+/home/chuck/data/comfyui/basedir/models
