@@ -105,16 +105,20 @@ run-with-key.sh sk-... -p "Run a long task with commits to ..."
 **No changes to the media-pipeline API contract** (`docs/matrix_media_pipeline_api.md`,
 `docs/matrix_thor_contract.md`):
 
-- `media-pipeline` (`matrix:8189`) makes **no LLM calls** — verified 2026-11-27:
-  zero litellm/api-key/authorization references in `server.py`/`workflows.py`
-  (cost accounting is ledger-based metering via `MEDIA_PRICE_*` rates, not LLM
-  spend). GPU work needs no key.
+- `media-pipeline` (`matrix:8189`) makes direct Basalt LLM calls for
+  `/storyboard` and transcription polish. It uses `BASALT_API_KEY` (or the
+  primary-specific override) on Matrix :8000; the media API itself remains a
+  LAN-trust API and does not require a caller's LiteLLM key. GPU work needs no
+  key.
+- Storyboard tokens are recorded in the media ledger at the configured primary
+  rates. Transcription polish is not included in media `$`; because it now
+  calls Basalt directly, its LLM spend is outside Thor LiteLLM spend tracking
+  unless accounted separately.
 - `mcp_media` (thor) and the `media-film` skill call the pipeline API only;
-  their LLM orchestration runs in the local agent session, which already carries
-  its own LiteLLM key.
-- The key contract lives **only** in the agent-job launch path (§4). The
-  `matrix_thor_contract.md` §10 auth table is unchanged: LiteLLM proxy remains
-  the sole auth boundary; Matrix endpoints stay keyless.
+  their own LLM orchestration still uses the local agent session's LiteLLM key.
+- The agent-job key contract lives in the launch path (§4). The media API's
+  direct Basalt authentication is separate from the LiteLLM client boundary;
+  see `matrix_thor_contract.md` and the Basalt swap runbook.
 
 ## 7. Known limits / follow-ups
 

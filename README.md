@@ -8,12 +8,12 @@
 Thor clients & tools
   → Thor LiteLLM (stable API surface)
     → Matrix model profiles
-      → vLLM / Ollama / ComfyUI runtimes
-        → GPU 0: RTX PRO 5000 72 GB (daily LLM)
+      → Basalt (daily) / vLLM (rollback) / Ollama / ComfyUI runtimes
+        → GPU 0: RTX PRO 5000 72 GB (primary LLM: Basalt `main` / vLLM `daily`)
         → GPU 1: RTX PRO 4000 24 GB (media pipeline XOR Ollama copywriter)
 ```
 
-> 2-GPU since 2026-11-14: GPU 0 is dedicated to the daily LLM; GPU 1 runs the
+> 2-GPU since 2026-11-14: GPU 0 is dedicated to the primary LLM; GPU 1 runs the
 > media pipeline (ComfyUI) XOR the Ollama copywriter (gemma4:31b), both pinned
 > via `device_ids: ['1']`. See [Runtime Modes](docs/matrix_runtime_modes.md).
 
@@ -21,7 +21,8 @@ Thor clients & tools
 
 | Component | Service | Port | Role |
 |---|---|---|---|
-| **vLLM** | qwen38 | 8000 | Primary inference (Qwen3.8-27B NVFP4, GPU 0 — 0.95 util / 256K ctx / 5 seqs since 2026-11-21) |
+| **Basalt** | native `basalt-daily` | 8000 | Production daily (`nemochonk-95b-mxfp4`, GPU 0; promoted 2026-12-21) |
+| **vLLM rollback** | qwen38 (stopped) | 8000 | Legacy Qwen3.8-27B NVFP4 daily / rollback target |
 | **Ollama** | ollama | 11434 | Copywriter (Gemma4 31B, GPU 1, XOR media) + fast option (Gemma4 26B MoE) + embeddings |
 | **node-exporter** | node-exporter | 9100 | System metrics |
 | **dcgm-exporter** | dcgm-exporter | 9400 | GPU metrics (per-GPU index, both cards) |
@@ -30,11 +31,12 @@ Thor clients & tools
 
 All ports are LAN-only. Never exposed publicly.
 
-## Current Mode: `daily`
+## Current Mode: `main`
 
-> Check live mode with `cat state/current_mode` (source of truth). Last switch: 2026-11-28 experiment → daily (post-QNF-experiment; the experiment was closed 2026-11-29 — 27B kept).
+> Check live mode with `cat state/current_mode` (source of truth). The Basalt daily swap completed 2026-12-21; see [the swap runbook](docs/basalt_daily_swap_runbook.md).
 
-- **matrix-coder** — Qwen3.8-27B NVFP4 via vLLM on GPU 0 (primary model for chat, coding, tools, agents, vision; bumped 2026-11-21: 0.95 util / 256K ctx / 5 seqs)
+- **matrix-main / matrix-main-fast** — NemoChonk 95B-A7B Preview MXFP4 via native Basalt on GPU 0 (production primary; served id `nemochonk-95b-mxfp4`)
+- **matrix-coder / matrix-coder-fast** — legacy qwen38 vLLM aliases retained for rollback; they require a Thor-side auth cleanup before use against Basalt
 - **embeddings** — Nomic Embed Text via Ollama (GPU 1)
 - **matrix-gemma4-moe / copywriter** — Gemma4 31B on GPU 1 (on demand, XOR the media pipeline — the headroom guard stops it for GPU work); Gemma4 26B MoE kept as the fast option
 - **media pipeline** — ComfyUI + media-pipeline on the dedicated GPU 1 (24 GB; image/video/music generation, film projects)
@@ -43,14 +45,15 @@ All ports are LAN-only. Never exposed publicly.
 
 | Mode | vLLM (GPU 0) | Ollama (GPU 1) | Media stack (GPU 1) | Use Case |
 |---|---|---|---|---|
-| `daily` | Qwen3.8-27B NVFP4 (0.95/seqs5/256K) | Gemma4 31B copywriter + embeddings | ✅ (XOR copywriter) | Normal use (2-GPU steady state) |
+| `main` | Basalt NemoChonk 95B MXFP4 (`nemochonk-95b-mxfp4`) | Gemma4 31B copywriter + embeddings | ✅ (XOR copywriter) | Current production daily |
+| `daily` | Qwen3.8-27B NVFP4 (0.95/seqs5/256K) | Gemma4 31B copywriter + embeddings | ✅ (XOR copywriter) | Legacy vLLM daily / rollback |
 | `qwen-coder` | Qwen3.8-27B NVFP4 (0.95/seqs5/256K) | embeddings only | ✅ | Max coding performance |
 | `llms` | Qwen3.8-27B NVFP4 | Gemma4 + embeddings | ✅ | Multi-model tool experiments |
 | `experiment` | Candidate model | embeddings | ✅ (full 72 GB GPU 0) | Test new models |
 | `legacy-daily` | Qwen3.8-27B NVFP4 (0.75/seqs3/192K — partial) | Gemma4 26B + embeddings | ✅ (GPU 0, pre-2-GPU layout) | Rollback target (single-card-era config) |
 
 > The media stack runs on the **dedicated GPU 1** (24 GB) — no VRAM sharing with the
-> daily LLM. The Ollama copywriter and the media pipeline are **XOR tenants** on GPU 1
+> primary LLM. The Ollama copywriter and the media pipeline are **XOR tenants** on GPU 1
 > (idle-unload + headroom guard + `model-manager gpu1 swap`). The **media-pipeline**
 > service (port 8189) orchestrates the full media flow on top of ComfyUI and is managed
 > as a unit with ComfyUI (see [ComfyUI Media API](docs/matrix_comfyui_media_api.md) and
@@ -142,8 +145,8 @@ home/
 ## Key Principles
 
 - **Thor LiteLLM is the stable API** — clients never call Matrix ports directly
-- **One primary model** — `matrix-coder` is the main model; no variants
-- **Experiment slot is transparent** — swapping the vLLM model replaces `matrix-coder` without config changes
+- **One primary endpoint** — port 8000 is stable; `matrix-main` is the current daily alias and `matrix-coder` is the legacy rollback alias
+- **Experiment slot is transparent at the endpoint** — a new model on port 8000 does not require a Matrix port change; Thor alias auth/model settings still need review
 - **Matrix is compute-only** — no orchestration, reverse proxy, or app hosting
 - **Modes are manual** — operator decides when to switch; no auto-switching
 - **Metrics never stop** — node-exporter and dcgm-exporter are always running
@@ -171,6 +174,7 @@ home/
 Detailed design docs are in `docs/`:
 
 - [Runtime Modes](docs/matrix_runtime_modes.md) — Per-mode operational guides
+- [Basalt Daily Swap Runbook](docs/basalt_daily_swap_runbook.md) — current daily verification, auth, and rollback
 - [Model Manager](docs/matrix_model_manager.md) — CLI design & mode switch flow
 - [Thor Contract](docs/matrix_thor_contract.md) — Integration contract between Thor and Matrix
 - [Optimization Profiles](docs/matrix_optimization_profiles.md) — Arg rationale & VRAM budget

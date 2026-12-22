@@ -166,7 +166,8 @@ for Thor to scrape. No monitoring stack installed locally.
 
 | Alias | Model | Backend | Host:Port |
 |---|---|---|---|
-| `matrix-coder` | Qwen3.6-27B | vLLM | matrix:8000 |
+| `matrix-main` / `matrix-main-fast` | NemoChonk 95B MXFP4 | Basalt | matrix:8000 |
+| `matrix-coder` / `matrix-coder-fast` (legacy) | Qwen3.8-27B | vLLM rollback | matrix:8000 |
 | `matrix-gemma4-moe` | Gemma4 26B MoE | Ollama | matrix:11434 |
 | `embeddings` | Nomic Embed Text | Ollama | matrix:11434 |
 | `studio-gemma4-4b` | Gemma-4b | LMStudio | macstudio:1234 |
@@ -296,7 +297,7 @@ pipeline models verified intact. See `docs/matrix_comfyui_media_api.md` changelo
 2. **`.env` legacy vars** `QWEN_VLLM_MODEL` / `QWEN_VLLM_GPU_MEM` are ignored (compose hardcodes values).
 3. **ComfyUI venv/uv_cache live in `run/` (bind-mounted)** — the container entrypoint self-heals and rebuilds the venv on restart (verified 2026-08-28: restart repopulated venv + uv_cache in ~15 min). **After any venv rebuild**, run `scripts/comfyui_venv_deps.sh restart` — the fresh venv lacks custom-node deps (numba/librosa/gguf/imageio-ffmpeg) and resolves numpy 2.5, which breaks numba (comfyui-mmaudio import failure).
 4. **`state/current_mode` = `qwen-coder`** (since 2026-08-23 experiment → qwen-coder switch).
-5. **Metering live (2026-09-06)**: `media_pipeline` exposes `:8189/metrics` (Thor Prometheus scrape target) + `jobs.jsonl` at `/home/chuck/data/comfyui/run/media_jobs/metrics/`. Calibrated rates in `.env`: `MEDIA_PRICE_MPPIX_STEP_USD=0.000053`, `MEDIA_PRICE_MPPIX_FRAME_USD=0.0000058`, `MEDIA_PRICE_AUDIO_SEC_USD=0.000031`; storyboard at live matrix-coder rate ($0.75/M in / $4.50/M out). Kill switch `MEDIA_METRICS_ENABLED` (currently `true`). DCGM still frozen on driver 595.71.05 — power sampling uses `docker exec comfyui_backend nvidia-smi`.
+5. **Metering live (2026-09-06)**: `media_pipeline` exposes `:8189/metrics` (Thor Prometheus scrape target) + `jobs.jsonl` at `/home/chuck/data/comfyui/run/media_jobs/metrics/`. Calibrated rates in `.env`: `MEDIA_PRICE_MPPIX_STEP_USD=0.000053`, `MEDIA_PRICE_MPPIX_FRAME_USD=0.0000058`, `MEDIA_PRICE_AUDIO_SEC_USD=0.000031`; storyboard at the current matrix-main / nemochonk-95b-mxfp4 rate ($3/M in / $15/M out). Kill switch `MEDIA_METRICS_ENABLED` (currently `true`). DCGM still frozen on driver 595.71.05 — power sampling uses `docker exec comfyui_backend nvidia-smi`.
 6. **Wan 2.2 I2V A14B (2026-10-31)**: `Wan2.2-I2V-A14B-{HighNoise,LowNoise}-Q5_K_M.gguf` (2×10.8 GB) + `umt5_xxl_fp8_e4m3fn_scaled.safetensors` + `wan_2.1_vae.safetensors` added (+28.6 GB). `/shots model=wan14b`, 480p only (720p OOMs the 14 GB media gate), ~10–12 min/clip; server default via `MEDIA_SHOT_MODEL=wan14b` in `.env`. VRAM headroom guard in `server.py` auto-restarts `comfyui_backend` before music/tts when free VRAM < 8/2 GiB (post-wan-shot resident model). Docs: `docs/matrix_media_pipeline_api.md` §2/§4/§6/§9.
 
 ## Addendum (2026-09-07) — media-pipeline Part 1 build

@@ -1,8 +1,13 @@
 # Matrix — Thor Integration Contract
 
 > Created: 2026-07-03
-> Version: 1.7
+> Version: 1.8
 > Maintainer: Chuck (homelab operator)
+>
+> **Current addendum (2026-12-21):** Matrix `main` is the production daily:
+> native Basalt serves `nemochonk-95b-mxfp4` on port 8000 and requires
+> `BASALT_API_KEY`. `daily` is the retained qwen38 vLLM rollback path. See
+> `docs/basalt_daily_swap_runbook.md`.
 
 **This document defines the interface between Thor (application/orchestration layer)
 and Matrix (compute appliance). Thor should call Matrix *only* through the endpoints
@@ -31,7 +36,7 @@ not the IP address. The IP may change.
 
 | Port | Service | Protocol | Purpose | Always Available? |
 |---|---|---|---|---|
-| `8000` | vLLM | HTTP/JSON (OpenAI-compatible) | Primary model inference (`matrix-coder`) | ✅ Yes (except during mode switches) |
+| `8000` | Basalt (daily) / vLLM (rollback) | HTTP/JSON (OpenAI-compatible) | Primary model inference (`matrix-main`; legacy `matrix-coder`) | ✅ Yes (except during mode switches); Basalt requires bearer auth |
 | `11434` | Ollama | HTTP/JSON | Light model + embeddings (`matrix-gemma4-moe`, `embeddings`) | ✅ Yes (all modes except `qwen-coder`) |
 
 ### Infrastructure Endpoints (Thor Prometheus Scrape)
@@ -60,27 +65,48 @@ Thor's `thor.litellm.config.yml` defines these aliases that route to Matrix:
 
 | Alias | Thor LiteLLM Config | Matrix Endpoint | Valid In Modes |
 |---|---|---|---|
-| `matrix-coder` | `openai/qwen38-27b` → `http://matrix:8000/v1` | vLLM port 8000 | `daily`, `qwen-coder`, `llms`, `experiment` |
+| `matrix-main` / `matrix-main-fast` | `openai/nemochonk-95b-mxfp4` → `http://matrix:8000/v1` | Basalt port 8000; bearer key required | `main` (current daily) |
+| `matrix-coder` / `matrix-coder-fast` | legacy `openai/qwen38-27b` → `http://matrix:8000/v1` | vLLM rollback port 8000; Thor auth cleanup required for Basalt | `daily`, `qwen-coder`, `llms`, `experiment` (legacy) |
 | `matrix-gemma4-moe` | `ollama/gemma4:26b` → `http://matrix:11434` | Ollama port 11434 | `daily`, `llms` |
 | `embeddings` | `ollama/nomic-embed-text` → `http://matrix:11434` | Ollama port 11434 | `daily`, `llms`, `qwen-coder`, `experiment` |
 | `matrix-copywriter` | `ollama/gemma4:31b` → `http://matrix:11434` | Ollama port 11434 (GPU 1) | `daily`, `llms` — XOR-tenant with media-gpu1; falls back to `matrix-coder` when GPU 1 is media-held |
 
-> **Note (v1.5):** `matrix-copywriter` has `model_group_fallbacks → [matrix-coder]` (2026-11-26, live in Thor LiteLLM).
+> **Note (v1.5):** `matrix-copywriter` has `model_group_fallbacks → [matrix-coder]` (2026-11-26, live in Thor LiteLLM). For the Basalt daily, update that fallback to `matrix-main`; the legacy alias currently returns 401 against Basalt.
+>
+> **Current primary rate contract (verified 2026-12-21):** both
+> `matrix-main` and `matrix-main-fast` use these live LiteLLM rates:
+>
+> ```yaml
+> input_cost_per_token: 0.000003
+> output_cost_per_token: 0.000015
+> cache_creation_input_token_cost: 0.0000003
+> cache_read_input_token_cost: 0.00000003
+> ```
+>
+> Their upstream is `openai/nemochonk-95b-mxfp4` at
+> `http://matrix:8000/v1` with `api_key: "os.environ/BASALT_API_KEY"`.
+> `matrix-main-fast` serves requests but still emits reasoning tokens in the
+> live probe; see `docs/basalt_daily_swap_runbook.md` step 5 before treating
+> it as a zero-reasoning alias. The actual Thor mounted config must be checked
+> after a rebuild because the Matrix-side checkout may be stale.
 
-### Critical Rule: The `matrix-coder` Alias Is Stable
+### Critical Rule: The Primary Endpoint Is Stable
 
-The `matrix-coder` alias **always points to `http://matrix:8000`**. It never changes.
-When Matrix enters `experiment` mode, a different model runs on port 8000, but the
-alias stays the same. Clients never need config changes.
+Port 8000 **always** points to the primary slot. `matrix-main` is the current
+Basalt daily alias; `matrix-coder` remains a legacy vLLM/rollback alias. The port
+never changes during mode switches, but the served model and upstream auth can.
+Thor clients should use `matrix-main` for the current daily and must not assume
+the legacy aliases' old placeholder key works against Basalt.
 
-| Mode | `matrix-coder` → | `matrix-gemma4-moe` → | `embeddings` → |
+| Mode | Primary alias → | Gemma/copywriter alias → | `embeddings` → |
 |---|---|---|---|
-| `daily` | Qwen3.8-27B NVFP4 (vLLM :8000) ✅ | Gemma4-26B (Ollama :11434) ✅ | nomic-embed-text (Ollama :11434) ✅ |
+| `main` | NemoChonk 95B MXFP4 (Basalt :8000, authenticated) ✅ | `matrix-copywriter` Gemma4-31B (Ollama :11434) ✅ | nomic-embed-text (Ollama :11434) ✅ |
+| `daily` (legacy rollback) | Qwen3.8-27B NVFP4 (vLLM :8000) ✅ | Gemma4-26B (Ollama :11434) ✅ | nomic-embed-text (Ollama :11434) ✅ |
 | `qwen-coder` | Qwen3.8-27B NVFP4 @ higher VRAM ✅ | ❌ OFFLINE (gemma4 unloaded) | ✅ |
 | `llms` | Qwen3.8-27B NVFP4 ✅ | Gemma4-26B ✅ | ✅ |
 | `experiment` | *Candidate model* on :8000 ✅ | Depends on candidate size | Depends on candidate size |
 
-> **Note (v1.1):** the old `images` mode is retired. Image generation (ComfyUI + media-pipeline) runs **concurrently** with vLLM in every mode at a ~12 GB VRAM budget; `matrix-coder` never goes offline for image work.
+> **Note (v1.1):** the old `images` mode is retired. Image generation (ComfyUI + media-pipeline) runs **concurrently** with the primary model in every mode at a ~12 GB VRAM budget; the primary alias does not go offline for image work.
 
 ---
 
@@ -88,13 +114,17 @@ alias stays the same. Clients never need config changes.
 
 Thor should monitor Matrix service availability via these endpoints:
 
-### vLLM Health
+### Primary Model Health (Basalt or vLLM)
 
 ```
 GET http://matrix:8000/v1/models
+Authorization: Bearer $BASALT_API_KEY   # required for the Basalt daily
 Expected: HTTP 200, JSON {"object":"list","data":[...]}
 Timeout: 3s
 ```
+
+For the current daily, the expected served id is `nemochonk-95b-mxfp4`; the
+legacy vLLM rollback reports `qwen38-27b`.
 
 ### Ollama Health
 
@@ -117,7 +147,7 @@ Timeout: 5s
 
 | Service | Endpoint | Expected Status | Retry |
 |---|---|---|---|
-| vLLM | `http://matrix:8000/v1/models` | 200 | LiteLLM `num_retries: 2` |
+| Primary (Basalt/vLLM) | `http://matrix:8000/v1/models` | 200 with bearer auth for Basalt | LiteLLM `num_retries: 2` |
 | Ollama | `http://matrix:11434` | 200 | LiteLLM `num_retries: 2` |
 | node-exporter | `http://matrix:9100/metrics` | 200 | Prometheus scrape timeout 10s |
 | dcgm-exporter | `http://matrix:9400/metrics` | 200 | Prometheus scrape timeout 10s |
@@ -126,13 +156,13 @@ Timeout: 5s
 
 ## 5. Failure Behavior
 
-### vLLM (port 8000) is Down
+### Primary model (port 8000) is Down
 
-- **Cause:** Mode switch (vLLM restart), manual stop, or crash
-- **Thor impact:** `matrix-coder` alias fails after `num_retries: 2` (~3-6 seconds)
+- **Cause:** Mode switch (Basalt unit or vLLM restart), manual stop, or crash
+- **Thor impact:** `matrix-main` (and legacy `matrix-coder`) fail after `num_retries: 2` (~3-6 seconds)
 - **Client sees:** HTTP 503/504 from LiteLLM
 - **Thor behavior:** No automatic failover. The alias remains configured; errors propagate to the client.
-- **Recovery:** Operator restarts vLLM on Matrix; alias recovers automatically within seconds of the container being healthy.
+- **Recovery:** Operator restores the appropriate primary (`basalt-daily` for `main`, qwen38 for `daily`); the alias recovers when the authenticated health check passes.
 
 ### Ollama (port 11434) is Down
 
@@ -141,7 +171,7 @@ Timeout: 5s
 - **Client sees:** HTTP 503/504 from LiteLLM
 - **Recovery:** Ollama container has `restart: unless-stopped`; auto-recovers unless explicitly stopped.
 
-### Both vLLM and Ollama Down
+### Primary model and Ollama Down
 
 - **Cause:** Matrix reboot, power event, or comprehensive mode switch
 - **Thor impact:** All Matrix aliases return errors
@@ -187,24 +217,24 @@ concurrently with vLLM (see `docs/matrix_comfyui_media_api.md`).**
 Thor does not initiate rollbacks. The operator on Matrix handles mode switches.
 If a mode switch causes problems:
 
-1. **Operator action on Matrix:** Switch back to `daily` (or previous mode)
-2. **Effect on Thor:** Services recover within 2-5 minutes of the rollback
-3. **Thor sees:** Health checks pass again, aliases respond normally
+1. **Operator action on Matrix:** Use `scripts/basalt-daily-rollback.sh` to return
+   from Basalt `main` to the qwen38 `daily` rollback, or use the normal mode-switch path
+2. **Effect on Thor:** Services recover after the primary is healthy; Basalt aliases
+   must present the Basalt upstream key
+3. **Thor sees:** Health checks pass again, current `matrix-main` aliases respond normally
 
 ### Manual Recovery Steps (for Operator on Matrix)
 
 ```bash
 cd /home/chuck/homelab
 
-# Emergency: restore daily mode regardless of current state
-docker compose -f compose/qwen-coder.yml down    # Stop whatever is on port 8000
-docker compose -f compose/comfyui.yml --profile image down  # Stop ComfyUI + media-pipeline if running
-docker compose -f compose/metrics.yml up -d
-docker compose -f compose/qwen-coder.yml up -d
-docker compose -f compose/gemma4-moe.yml up -d
+# Emergency: restore the legacy qwen38 vLLM daily (preview first)
+./scripts/basalt-daily-rollback.sh --dry-run
+./scripts/basalt-daily-rollback.sh
 
-# Verify
-curl -s http://localhost:8000/v1/models       # vLLM
+# Verify with the shared authenticated probe
+source scripts/basalt-auth.sh && load_basalt_env .env
+basalt_http_get http://localhost:8000/v1/models 5
 curl -s http://localhost:11434                 # Ollama
 ```
 
@@ -220,13 +250,13 @@ curl -s http://localhost:11434                 # Ollama
 | **Edit `thor.litellm.config.yml` to change Matrix ports** | Ports are fixed by contract; changing them breaks the model manager |
 | **Assume Matrix models are available for direct inference** | All inference should go through Thor's LiteLLM proxy, not direct to Matrix ports |
 | **Deploy application services on Matrix** | Matrix is a compute-only appliance. No apps, DBs, or proxies belong here |
-| **Change `matrix-coder` alias mapping** | The alias is stable by design; changing it breaks experiment mode and the model manager |
+| **Change the primary port or alias mapping** | Port 8000 is stable by design; changing it breaks experiment mode and the model manager |
 
 ### What Thor CAN Do
 
 | Action | Notes |
 |---|---|
-| Read Matrix endpoints for inference | Via LiteLLM aliases (`matrix-coder`, `matrix-gemma4-moe`, `embeddings`) |
+| Read Matrix endpoints for inference | Via LiteLLM aliases (`matrix-main`, `matrix-gemma4-moe`, `embeddings`; legacy `matrix-coder` after auth cleanup) |
 | Scrape metrics from ports 9100 and 9400 | Prometheus scraping for dashboards |
 | Health-check ports 8000 and 11434 | To detect availability changes |
 | Log Matrix service outages | For alerting and incident tracking |
@@ -235,15 +265,15 @@ curl -s http://localhost:11434                 # Ollama
 
 ## 9. API Contracts
 
-### vLLM (OpenAI-Compatible, port 8000)
+### Basalt / vLLM (OpenAI-Compatible, port 8000)
 
 ```
 POST http://matrix:8000/v1/chat/completions
 Content-Type: application/json
-Authorization: Bearer unused  (Matrix vLLM ignores API keys)
+Authorization: Bearer $BASALT_API_KEY  # required for the current Basalt daily
 
 {
-  "model": "qwen38-27b",
+  "model": "nemochonk-95b-mxfp4",  # legacy rollback: qwen38-27b
   "messages": [{"role": "user", "content": "..."}],
   "max_tokens": 4096,
   "temperature": 0.7
@@ -252,7 +282,7 @@ Authorization: Bearer unused  (Matrix vLLM ignores API keys)
 
 ```
 GET http://matrix:8000/v1/models
-→ {"object": "list", "data": [{"id": "qwen38-27b", ...}]}
+→ {"object": "list", "data": [{"id": "nemochonk-95b-mxfp4", ...}]}
 ```
 
 ### Ollama (port 11434)
@@ -266,7 +296,8 @@ directly — use the LiteLLM aliases.
 
 | Endpoint | Auth Required? | Notes |
 |---|---|---|
-| vLLM :8000 | No (internal LAN only) | `api_key: "unused"` in LiteLLM config |
+| Basalt :8000 (current daily) | **Yes — bearer `BASALT_API_KEY`** | LAN-only; LiteLLM upstream must use the key, never `unused` |
+| vLLM :8000 (legacy rollback) | No (internal LAN only) | Legacy `api_key: "unused"` remains valid only for vLLM |
 | Ollama :11434 | No (internal LAN only) | `api_key: "unused"` in LiteLLM config |
 | node-exporter :9100 | No (internal LAN only) | No auth on node-exporter |
 | dcgm-exporter :9400 | No (internal LAN only) | No auth on dcgm-exporter |
@@ -276,9 +307,12 @@ directly — use the LiteLLM aliases.
 > **Agent-job key pass-through (2026-11-27):** Matrix *agent* work (pi sessions +
 > pi-long-task worker subagents) bills to the **caller's LiteLLM virtual key**, passed
 > at launch via `scripts/run-with-key.sh` — see `docs/matrix_key_passthrough.md`.
-> This does **not** change the table above: the media-pipeline API makes no LLM calls
-> (GPU cost is ledger-metered, no key), and the LiteLLM proxy remains the sole auth
-> boundary. Matrix LLM endpoints (vLLM/Ollama) stay keyless.
+> This does **not** change the media-pipeline client authentication model: the
+> media API remains LAN-trust, while its storyboard and transcription-polish
+> flows make direct Basalt calls with `BASALT_API_KEY`. The LiteLLM proxy remains
+> the client auth boundary for agent/model traffic. **The native Basalt daily on
+> Matrix :8000 requires its own `BASALT_API_KEY`; Ollama and legacy vLLM remain
+> keyless.**
 
 > **T1 transport LIVE (2026-11-28, T4-verified end-to-end):** the Thor→Matrix
 > **agent-job transport** is now live. Thor holds a dedicated restricted ed25519
@@ -335,3 +369,4 @@ reachable on the homelab LAN. No ports are exposed to the internet.
 | 1.5 | 2026-11-26 | Added `matrix-copywriter` alias (`ollama/gemma4:31b` → `http://matrix:11434`, GPU 1 copywriter) with `model_group_fallbacks → [matrix-coder]` — live in Thor LiteLLM, verified end-to-end. Closes `docs/thor_copywriter_litellm_plan.md` |
 | 1.6 | 2026-11-27 | Agent-job key pass-through contract: caller-launched pi sessions on Matrix carry the caller's LiteLLM virtual key (`scripts/run-with-key.sh` → `LITELLM_API_KEY` env → coordinator extension + worker `models.json` interpolation); step-2 cutover removes chuck's hard-copied key to force pass-through. **No endpoint auth change** — media-pipeline makes no LLM calls; LiteLLM proxy stays the sole auth boundary. Contract: `docs/matrix_key_passthrough.md` |
 | 1.7 | 2026-11-28 | **T1 transport LIVE** (T4-verified end-to-end): dedicated restricted ed25519 keypair on Thor (ssh alias `matrix-agent`, `from="192.168.4.54"`, command-restricted to `scripts/run-with-key.sh`, no shell); 2-line stdin envelope (caller key + pi args JSON); wrapper stdin patch + T4 fixes live (PATH export for the forced-command context; `LITELLM_BASE_URL` pinned to LAN proxy `http://192.168.4.54:4000` — public route is Caddy-gated to family keys); step-2 cutover done 2026-11-28; launch via Thor `scripts/matrix-agent-launch.sh`. **No endpoint auth change** — LiteLLM proxy stays the sole auth boundary. Live wrapper sha256 `684cc3fe…` (verified over the transport) |
+| 1.8 | 2026-12-21 | Basalt NemoChonk promoted to `main`: port 8000 now requires `BASALT_API_KEY` for the daily; `matrix-main` / `matrix-main-fast` are current aliases, `daily` is the qwen38 vLLM rollback, and legacy alias auth needs Thor-side cleanup |

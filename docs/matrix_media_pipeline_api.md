@@ -182,8 +182,8 @@ Notes:
   energy) → deterministic section segmentation (quiet-runs, then chord-change
   boundaries, then fixed ~20 s division for continuous music) → [demucs
   htdemucs vocals] → faster-whisper (word timestamps, VAD) → deterministic
-  string/fret mapping → matrix-coder polish (section labels, lyrics cleanup,
-  confidence notes — may only *lower* confidence).
+  string/fret mapping → primary-LLM polish through Basalt / `matrix-main`
+  (section labels, lyrics cleanup, confidence notes — may only *lower* confidence).
   **Design principle (binding):** the tab *data* is computed deterministically
   from the audio (reproducible, verifiable against `analysis.json`/
   `song.mid`); the LLM only labels/cleans/annotates, is diff-checked against
@@ -236,7 +236,9 @@ Notes:
   Config envs: `MEDIA_TRANSCRIBE_WHISPER_MODEL` (default `large-v3`),
   `MEDIA_TRANSCRIBE_WHISPER_DEVICE` (`cuda`|`cpu`), `MEDIA_TRANSCRIBE_MAX_FRET`
   (15), `MEDIA_TRANSCRIBE_MIN_SECTION_S` (4), `MEDIA_TRANSCRIBE_DEMUCS_MODEL`
-  (`htdemucs`).
+  (`htdemucs`). Primary LLM endpoint/model/key use `MEDIA_PRIMARY_URL`,
+  `MEDIA_PRIMARY_MODEL`, and `MEDIA_PRIMARY_API_KEY` (or `BASALT_API_KEY`);
+  transcription-specific `MEDIA_TRANSCRIBE_VLLM_*` overrides remain supported.
 - `model` for `/shots` (2026-10-31): `ltxv2b` (LTXV 2B, fast, ~15 s/clip at 768×512 / ~18 s at 1280×720 — 720p-class drafts since 2026-11-22),
   `wan14b` (Wan 2.2 I2V A14B, quality, 480p ~10–12 min/clip, 720p ~55 min/clip at 81f (~115 min at 129f — experimental);
   480p + 720p supported since 2026-11-21 — any other dims → clean 400), or
@@ -366,13 +368,13 @@ pull them out (e.g. via `media_pull` / `/dl/{token}`) or move them to
 
 | Flow | Model |
 |---|---|
-| `storyboard` | Qwen3.8-27B via vLLM :8000 (strict JSON shot list) |
+| `storyboard` | NemoChonk 95B MXFP4 via Basalt :8000 (`matrix-main`; strict JSON shot list) |
 | `images` | **Qwen-Image-2.1** (7B unified DiT, int8_convrot) + Qwen3-VL 8B int8 encoder + 64-ch RGBA VAE — 25 steps, cfg=1.0 (default since 2026-09-23; `model=legacy` → Qwen-Image-2512 GGUF + 4-step Lightning — file via `QWEN_IMAGE_2512_MODEL` env, default Q4_0; **Q6_K staged 2026-11-22** as a marginal legacy upgrade, vision-ranked Q6_K > Q4_0 but < qwen21, so qwen21 stays the default) |
 | `images/edit` | **same Qwen-Image-2.1 model** (unified T2I + edit; canvas follows the edited image; up to 10 images incl. references; `model=legacy` → Qwen-Image-Edit-2511 Q4 + 8-step Lightning) |
 | `shots` | **LTXV 2B 0.9.6** distilled (8-step sigma schedule) + T5-XXL fp8 — `model=ltxv2b` (fast path, ~15 s/clip at 768×512; 1280×720 drafts supported 2026-11-22 → 1280×704 out, ~18 s/clip) · **Wan 2.2 I2V A14B** Q8_0 GGUF (dual HighNoise/LowNoise models, 40 steps) + UMT5-XXL fp8 + Wan 2.1 VAE — `model=wan14b` (quality, 480p ~10–12 min/clip, 720p ~55 min/clip at 81f (CPU offload); default since 2026-10-31 via `MEDIA_SHOT_MODEL`; Q8_0 promoted 2026-11-22 — Phase 6 quant decision, was Q5_K_M; 129f accepted but experimental — QA 2026-11-22: quality degrades vs 81f) · **Wan 2.2 fast** — same experts + lightx2v 4-step distilled LoRAs, 4 steps/cfg 1.0/shift 8.0 — `model=wan14b_fast` (480p ~2 min/clip, ~7× faster than base, equal-or-better sharpness — 2026-12-13; FLF2V supported) |
 | `tts` | XTTS-v2 (separate venv, releases VRAM on exit) |
 | `music` | ACE-Step 1.5 (short-lived server per job) |
-| `transcribe` | basic-pitch (ONNX, ~1 GB CPU) + faster-whisper `large-v3` (~3 GB, `venv-transcribe`) + matrix-coder polish (existing vLLM) — deterministic tab data; the LLM only labels/cleans/annotates (validated, deterministic fallback) |
+| `transcribe` | basic-pitch (ONNX, ~1 GB CPU) + faster-whisper `large-v3` (~3 GB, `venv-transcribe`) + primary-LLM polish (Basalt / `matrix-main`) — deterministic tab data; the LLM only labels/cleans/annotates (validated, deterministic fallback) |
 | `lipsync` | **MuseTalk v1.5** (Films B4) — UNet v1.5 + SD-VAE + dwpose + whisper-tiny + face-parse-bisent, in the dedicated `musetalk` worker container (GPU 1 pinned, idle `sleep` host; clone + venv + weights live in the b4 worker area, mounted at `/b4`). Orchestrator-driven via `docker exec` — no GPU and no new deps in the pipeline container. Phase-0 VRAM gate PASS 2026-11-27: peak 9,079 MiB (15.4 GB headroom on the 24 GB card) |
 | `sfx` | MMAudio large-44k-v2 (in ComfyUI) |
 | `upscale` | SeedVR2 3B FP8 (`b`) / 4xUltrasharp (`a2`) |
@@ -403,7 +405,7 @@ The pipeline attributes each job to its `user`/`client` and measures the work:
   `shots`/`upscale`/`assemble`-with-`upscale_each` = frames × output MP
   (`mpix_frames`); `tts`/`music`/`sfx` = output audio seconds via ffprobe
   (`audio_seconds`); `transcribe` = input audio seconds via ffprobe
-  (`transcribe` kind, placeholder rate $3.1e-5/s — spec §8); `storyboard` = real vLLM prompt/completion tokens;
+  (`transcribe` kind, placeholder rate $3.1e-5/s — spec §8); `storyboard` = real primary-LLM prompt/completion tokens;
   `assemble` (no upscale) = 0; `trim`/`freeze`/`caption` = 0 (CPU-only
   ffmpeg, model label `ffmpeg`).
 - **Rates** (full-cost: electricity + GPU amortization; calibrated 2026-09-06
@@ -411,11 +413,17 @@ The pipeline attributes each job to its `user`/`client` and measures the work:
   `$0.000053`/mpix_step, `$0.0000058`/mpix_frame, `$0.000031`/audio_s;
   `transcribe` = `$0.000031`/s placeholder (spec §8 — calibrate after the
   first real runs, energy-based, report back to Thor);
-  storyboard priced at the live `matrix-coder` LiteLLM rate
-  ($0.75/M in / $4.50/M out). Env vars: `MEDIA_PRICE_*`,
-  `MEDIA_MATRIX_CODER_*_USD` in `/home/chuck/homelab/.env`.
-  The `transcribe` LLM polish call is **not** metered in media $ (counted in
-  LLM $ on the Thor side — no double counting, permanent rule).
+  storyboard priced at the live `matrix-main` / `nemochonk-95b-mxfp4`
+  LiteLLM rate ($3/M in / $15/M out). Active env lines in
+  `/home/chuck/homelab/.env`:
+  `MEDIA_MATRIX_CODER_IN_USD=0.000003` and
+  `MEDIA_MATRIX_CODER_OUT_USD=0.000015` (legacy names retained for
+  compatibility). Thor's cache rates are $0.30/M cache creation and
+  $0.03/M cache read; media metering currently prices prompt/completion
+  tokens only. Other env vars: `MEDIA_PRICE_*`.
+  The `transcribe` LLM polish call is **not** metered in media $. It calls
+  Basalt directly, so its spend is outside Thor LiteLLM tracking unless
+  accounted separately (no double counting).
 - **`jobs.jsonl`** — durable per-job record at
   `/home/chuck/data/comfyui/run/media_jobs/metrics/jobs.jsonl` (10 MB cap,
   keep-newest rotation). One line per completed job:

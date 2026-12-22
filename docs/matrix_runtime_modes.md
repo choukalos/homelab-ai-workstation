@@ -1,22 +1,45 @@
 # Matrix Runtime Modes
 
-> Documented: 2026-07-03, updated 2026-08-25 (Qwen3.8-27B NVFP4 promotion + speed fix; primary container renamed `qwen36` → `qwen38`), **updated 2026-11-21 (2-GPU era: GPU 1 for media/copywriter, daily bumped to 0.95/seqs5/256K, `legacy-daily` = smaller-footprint rollback — the add-card plan (2026-11-13…29) is complete; durable record: `docs/matrix_inventory.md` 2026-11-14/21 snapshots + `EXPERIMENTS_RESULTS.md`)**
+> Documented: 2026-07-03, updated 2026-08-25 (Qwen3.8-27B NVFP4 promotion + speed fix; primary container renamed `qwen36` → `qwen38`), **updated 2026-11-21 (2-GPU era: GPU 1 for media/copywriter, daily bumped to 0.95/seqs5/256K, `legacy-daily` = smaller-footprint rollback — the add-card plan (2026-11-13…29) is complete; durable record: `docs/matrix_inventory.md` 2026-11-14/21 snapshots + `EXPERIMENTS_RESULTS.md`)**, **updated 2026-12-21 (Basalt NemoChonk promoted to `main`; qwen38 vLLM is now the `daily` rollback path)**
+
+## Current production: `main`
+
+Since 2026-12-21, `main` is the normal chat/coding mode. Native Basalt v0.10.0
+serves `nemochonk-95b-mxfp4` on port 8000 through the `basalt-daily` user unit.
+The old `daily` mode is the retained qwen38 vLLM rollback path, not the current
+production state. See [Basalt daily swap runbook](basalt_daily_swap_runbook.md).
+
+```bash
+./scripts/model-manager status
+./scripts/matrix_health.sh
+# Authenticated model probe:
+source scripts/basalt-auth.sh && load_basalt_env .env
+basalt_http_get http://localhost:8000/v1/models 5
+```
+
+Basalt requires `BASALT_API_KEY` from `.env`; raw unauthenticated `curl` probes
+against port 8000 return 401. GPU 1 media/copywriter behavior is unchanged.
 
 ## How Modes Work
 
-Matrix has two GPUs: **GPU 0 = RTX PRO 5000 (72 GB)** — the daily LLM (vLLM, :8000) — and
+Matrix has two GPUs: **GPU 0 = RTX PRO 5000 (72 GB)** — the primary LLM (Basalt in `main`, vLLM in `daily`, :8000) — and
 **GPU 1 = RTX PRO 4000 (24 GB)** — media pipeline (ComfyUI) XOR Ollama copywriter (gemma4:31b),
 XOR-enforced by the media pipeline's headroom guard. Each mode defines which models run, how much
 VRAM each gets, and which LiteLLM aliases are valid. Mode switches require stopping/restarting
 containers. Modes that don't list the media stack **stop it** (converge-to-target); restore with
 `docker compose -f compose/comfyui.yml --profile image up -d`.
 
-The `matrix-coder` LiteLLM alias always points at port 8000 — whatever model is running
-there is "the main model" to clients.
+Port 8000 is the stable primary endpoint. Thor's current `matrix-main` /
+`matrix-main-fast` aliases target the Basalt daily; the legacy `matrix-coder` /
+`matrix-coder-fast` aliases target the same port for rollback and need Thor-side
+authentication review before use against Basalt.
 
 ---
 
-## `daily` — Normal Chat/Coding Use
+## `daily` — Legacy vLLM Daily / Rollback
+
+> **Not the current production mode.** Use `main` for normal operation. This
+> section describes the retained qwen38 vLLM rollback configuration.
 
 **What's running (2-GPU steady state):**
 
@@ -160,7 +183,12 @@ on-demand on GPU 1, media stack running).
 
 ## `experiment` — Candidate Model Swap-Out
 
-**Goal:** Temporarily replace Qwen on port 8000 with a different model for testing.
+> The commands below are the legacy vLLM form. With the current Basalt `main`
+> daily, use `model-manager experiment start --profile <NAME>`; it stops the
+> appropriate primary and restores the previous mode afterward.
+
+**Goal:** Temporarily replace the primary model on port 8000 (vLLM) or the
+native Basalt experiment slot on :8001 with a candidate for testing.
 
 **What's running:**
 
@@ -169,12 +197,13 @@ on-demand on GPU 1, media stack running).
 | Experiment | `qwen38` (same container, different model) | *[candidate]* | 8000 | vLLM | varies |
 | Light/embed | `ollama` | depends on candidate size | 11434 | Ollama | varies |
 
-**Key principle:** The LiteLLM alias `matrix-coder` points at port 8000. Whatever model
-serves port 8000 IS `matrix-coder` to clients. No config changes needed.
+**Key principle:** The primary port is stable, but the Thor alias and upstream auth must match the
+candidate. Current production clients use `matrix-main`; legacy `matrix-coder`
+requires the Thor auth cleanup described in the Thor contract.
 
 **Startup:**
 ```bash
-# Stop current vLLM
+# Legacy vLLM only: stop the current primary first (use model-manager for Basalt main)
 docker compose -f compose/qwen-coder.yml down
 # Start vLLM with different model (manual command or new compose)
 docker run --rm -d --name qwen38 \
@@ -188,11 +217,8 @@ docker run --rm -d --name qwen38 \
 **⚠️ Operator responsibility:** Track which model is actually live. When done,
 restore the production Qwen model immediately.
 
-**Rollback to daily:**
-```bash
-docker compose -f compose/qwen-coder.yml down
-docker compose -f compose/qwen-coder.yml up -d
-```
+**Rollback:** use `model-manager mode rollback` (or the Basalt rollback runbook)
+so the previous primary engine and state are restored together.
 
 ---
 
@@ -227,11 +253,12 @@ upscale). Idle cost ~0.7 GB — safe to leave running.
 
 | Target mode | Stop containers | Start containers | Aliases affected |
 |---|---|---|---|
-| `daily` | (none — this is current) | (none) | all valid |
+| `main` | Basalt daily (native unit) | Basalt `matrix-main` + GPU 1 tenants | current production |
+| `daily` | qwen38 vLLM (legacy) | qwen38 vLLM + GPU 1 tenants | legacy rollback |
 | `qwen-coder` | Ollama gemma4 (unload) | vLLM @ 0.95/seqs5/256K | gemma4-moe offline |
 | `legacy-daily` | vLLM (swap to 0.75/seqs3/192K) | vLLM partial + gemma4:26b | coder → partial (same served name) |
 | `llms` | (same as daily) | (same as daily) | all valid |
-| `experiment` | vLLM | vLLM with new model | coder points to experiment |
+| `experiment` | current primary stops; vLLM or native Basalt candidate | candidate on primary slot | primary alias points to candidate; review Thor auth |
 
 (Image generation is not a mode — see the section above.)
 
@@ -239,13 +266,14 @@ upscale). Idle cost ~0.7 GB — safe to leave running.
 
 ## VRAM Budget (2-GPU)
 
-**GPU 0 (72 GB) — daily LLM:**
+**GPU 0 (72 GB) — primary LLM:**
 
-| Mode | vLLM | Headroom |
+| Mode | Primary engine / footprint | Headroom / notes |
 |---|---|---|
-| `daily` / `qwen-coder` / `llms` | ~69 GB (0.95 util, Phase 4) | ~3 GB (KV pool pre-allocated) |
+| `main` | Basalt NemoChonk 95B MXFP4, ~58 GB weights + host/SSD expert tiering | single GPU 0 card; no peer GPU |
+| `daily` / `qwen-coder` / `llms` (legacy vLLM) | ~69 GB (0.95 util, Phase 4) | ~3 GB (KV pool pre-allocated) |
 | `legacy-daily` | ~56 GB (0.75 util) | ~16 GB |
-| `experiment` | varies | varies |
+| `experiment` | varies | candidate must stop the current primary first |
 
 **GPU 1 (24 GB) — media XOR copywriter:**
 

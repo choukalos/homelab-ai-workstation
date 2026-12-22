@@ -2,13 +2,15 @@
 
 ## 🔬 Experiment 15: Basalt engine validation — Qwen3.8-27B (2026-12-19)
 
-2026-12-21: Phase 0 swap prep staged (daily config, basalt-daily user unit, mode main, rollback script) — see docs/basalt_daily_swap_runbook.md. Swap window pending.
+2026-12-21: **Swap complete.** `main` mode is live with native Basalt v0.10.0
+serving `nemochonk-95b-mxfp4` on port 8000 through the `basalt-daily` user unit.
+The qwen38 vLLM daily remains the rollback path. See
+`docs/basalt_daily_swap_runbook.md` for verification, authentication, and rollback.
 
-> Status: **PREPARED 2026-12-19 — Phase A runnable now (no downtime), Phase B
-> needs a downtime window.** Goal: validate Basalt's perf claims (up to ~2×
-> prefill / ~1.7× decode vs similar engines, self-reported) against our own
-> vLLM numbers, same card, same model. Decision: adopt Basalt as a serving
-> engine (for the daily or for Exp 13/14 candidates) or keep vLLM.
+> Current status: **DAILY PROMOTED 2026-12-21.** Pair A/B validation and the
+> Basalt daily promotion are complete. Original goal: validate Basalt's perf
+> claims against our vLLM numbers, same card and model, then adopt Basalt for
+> the daily or for Exp 13/14 candidates. The vLLM rollback remains available.
 
 ### Why
 

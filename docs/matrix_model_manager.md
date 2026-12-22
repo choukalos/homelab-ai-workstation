@@ -1,7 +1,7 @@
 # Matrix Model Manager — Design Doc
 
 > Created: 2026-07-03
-> Status: Design only. No implementation yet.
+> Status: Implemented. Current production daily is `main` (native Basalt on :8000, promoted 2026-12-21); qwen38 vLLM remains the `daily` rollback path.
 
 ## What It Is
 
@@ -61,7 +61,8 @@ model-manager rebuild [SERVICE]        # Rebuild a service image from source + r
 │   └── model-manager          # Main CLI (bash)
 ├── models/
 │   └── profiles/              # Profile YAMLs (read by manager)
-│       ├── matrix-coder.yaml
+│       ├── matrix-main.yaml           # current Basalt daily
+│       ├── matrix-coder.yaml          # legacy vLLM daily / rollback
 │       ├── matrix-gemma4-moe.yaml
 │       ├── embeddings.yaml
 │       ├── experiment.yaml
@@ -81,7 +82,7 @@ The manager maintains a `state/` directory under `/home/chuck/homelab/`:
 
 | File | Content | Purpose |
 |---|---|---|
-| `state/current_mode` | Mode name (e.g. `daily`) | What mode is active now |
+| `state/current_mode` | Mode name (currently `main`) | What mode is active now |
 | `state/last_mode` | Mode name (e.g. `qwen-coder`) | For `rollback` |
 | `state/switch_log.md` | Append-only log | Every switch: timestamp, from, to, result |
 | `state/active_profiles` | YAML list of running profiles | Current running state |
@@ -126,7 +127,7 @@ model-manager mode switch <MODE>
   │     └── Wait for health checks
   │
   ├── 7. Health check all active profiles:
-  │     ├── vLLM: GET /v1/models
+  │     ├── Primary Basalt/vLLM: authenticated GET /v1/models
   │     ├── Ollama: GET /
   │     └── ComfyUI: GET /
   │
@@ -158,10 +159,12 @@ model-manager mode rollback
 1. **No silent switches.** Every mode change requires explicit operator confirmation.
 2. **State is always consistent.** The manager writes `last_mode` *before* starting the switch,
    so even a failed switch leaves a valid rollback target.
-3. **No LiteLLM changes.** The manager never touches `thor.litellm.config.yml`. Port 8000
-   is always `matrix-coder` to clients.
-4. **vLLM is the critical path.** vLLM is always stopped *before* starting ComfyUI or a new
-   vLLM instance. The manager enforces this ordering.
+3. **No LiteLLM changes.** The manager never touches Thor's LiteLLM config. Port 8000
+   is stable; `matrix-main` is the current daily alias and `matrix-coder` is the legacy alias.
+   Thor-side upstream authentication is a separate contract item.
+4. **The primary engine is the critical path.** Basalt `main` or vLLM `daily` is stopped
+   *before* starting ComfyUI, an experiment, or another primary instance.
+   The manager enforces this ordering.
 5. **Metrics never stop.** node-exporter and dcgm-exporter are always running. The manager
    never stops them.
 6. **Ollama stays up unless the mode explicitly stops it.** Even in `qwen-coder`,
@@ -194,8 +197,8 @@ model-manager experiment start <MODEL_PATH> [--gpu-mem 0.70] [--max-len 128000] 
 ```
 
 This:
-1. Stops the current vLLM container
-2. Starts a new vLLM container on port 8000 with the specified model
+1. Stops the current primary (Basalt `main` or vLLM `daily`)
+2. Starts the specified experiment on the primary slot (port 8000 for vLLM, :8001 for native Basalt)
 3. Sets `current_mode=experiment`
 4. Logs which model is live
 5. `model-manager mode rollback` restores the original Qwen
@@ -210,12 +213,13 @@ infrastructure, not profiles. They are documented but not managed by the tool.
 - Written in bash with `yq` for YAML parsing (or `python3` + `yaml` if needed)
 - No external dependencies beyond `docker`, `curl`, `yq`/`python3`
 - All state is in `/home/chuck/homelab/state/`
-- No daemons, no systemd, no cron — pure CLI tool
+- Mode changes are CLI-only; the production Basalt daily additionally runs as the
+  `basalt-daily` systemd user unit (managed by the operator, not a manager daemon)
 - Logs to `state/switch_log.md` (append-only)
 
 ## Future (Phase 14+)
 
 Once the manager is proven reliable:
-- Auto-detect `daily` mode on boot and restore it
+- Auto-detect `main` mode on boot and restore the Basalt daily
 - Integrate with Thor's LiteLLM for graceful "I'm switching" notifications
 - Add a `watch` mode that monitors GPU health and alerts

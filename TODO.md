@@ -2,7 +2,7 @@
 
 Consolidated open work across the homelab repo. Sources are listed per item.
 Last consolidated: 2026-11-29 (add-card plan closed — all phases done, QNF experiment
-closed 2026-11-29 with the bumped 27B kept as daily; Phase 6/7 media QoL + Films
+closed 2026-11-29 with the bumped 27B kept as daily; **2026-12-21: Basalt NemoChonk promoted to the daily (`main` mode)**; Phase 6/7 media QoL + Films
 B1–B5 + copywriter + key pass-through + M1–M5 all closed; P0 creative store,
 missing-media-tooling T1–T4, and the R10 media-skills gap all closed 2026-11-29;
 completed plan/todo/handoff files retired — see Done below).
@@ -21,8 +21,8 @@ in one window:** pair A = Qwen3.8-27B QUASAR pack vs recorded 27B baselines
 
 - [x] Phase A (no downtime) — **DONE 2026-12-19**: v0.9.0 archive + `uv sync` + cuBLAS 13.2.2 (sudo-free, `cuda-libs/` + `LD_LIBRARY_PATH`) + 21.1 GB Qwen3.8 pack + config (GPU 0, 256K ctx, kv int8, port 8001) + `config check` exit 0. Launch: `/home/chuck/data/models/basalt/start-basalt.sh` (Phase B only — daily must be stopped)
 - [x] Qwen4-35B-A3B-NVFP4 pack downloaded 2026-12-19 (33 GB; MXFP8 variant left undownloaded — quant-fairer option only)
-- [ ] Phase B (downtime window): stop daily → pair A then pair B → PP@16K + decode c=1 + TTFT + concurrency ladder (1/4/5) per pair → restore daily
-- [ ] Decision: adopt (at least for Exp 13/14) or keep vLLM; quant caveat applies to quality only
+- [x] Phase B (downtime window) — DONE 2026-12-20: pair A/B measurements completed; see `EXPERIMENTS_RESULTS.md` Exp 15.
+- [x] Decision — Basalt adopted for the daily 2026-12-21 (`main`, NemoChonk 95B MXFP4); qwen38 vLLM retained for rollback. Quant caveat still applies to quality comparisons.
 
 ### Experiment 13: Muse-Glimmer-1.5-30B-NVFP4 (2026-12-19)
 
@@ -40,7 +40,9 @@ the new benchmark, not the old quality files.
 
 ### Experiment 14: Mistral 5 Nano / NemoChonk 95B-A7B Preview (2026-12-19)
 
-**PARKED — waiting for engine support to settle; SM120 viability unproven.**
+**Update 2026-12-21: PROMOTED as the production daily through Basalt (`main` mode).** The parked vLLM-fork research below is historical; the live config is `basalt/configs/nemochonk-95b-daily.json`.
+
+**Original status: PARKED — waiting for engine support to settle; SM120 viability unproven.**
 Phase 0 research 2026-12-19: official path is the Mistral-maintained vLLM fork
 (`mistral/Mistral5-NemoChonk-Preview`, source build). Supported matrix lists
 SM100/SM103 (B200/GB200/B300/GB300) + SM90 (H100/H200) only — **our RTX PRO

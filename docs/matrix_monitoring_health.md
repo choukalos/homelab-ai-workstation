@@ -186,15 +186,16 @@ See `docs/matrix_media_pipeline_api.md` for the full API.
 **Metrics** (full contract: `docs/matrix_media_pipeline_api.md` §5):
 - `media_jobs_total{user,client,stage,status}` — job count by status (`done`/`error`/`timeout`)
 - `media_job_duration_seconds{user,stage}` — histogram (running time; queue wait is in `jobs.jsonl`)
-- `media_tokens_total{user,stage,kind}` — real vLLM tokens (storyboard only; `kind=prompt|completion`)
+- `media_tokens_total{user,stage,kind}` — real primary-LLM tokens (storyboard only; `kind=prompt|completion`)
 - `media_cost_usd_total{user,stage}` — full-cost USD (electricity + GPU amortization)
 - `media_work_units_total{user,stage,kind}` — `mpix_steps` / `mpix_frames` / `audio_seconds`
 - `media_queue_depth`, `media_jobs_active`, `media_up` — gauges
 
 **Pricing** (calibrated 2026-09-06 against 1 Hz `nvidia-smi power.draw`):
 `$0.000053`/mpix_step, `$0.0000058`/mpix_frame, `$0.000031`/audio_s; storyboard at the
-live `matrix-coder` LiteLLM rate ($0.75/M in / $4.50/M out). Rates live in
-`/home/chuck/homelab/.env` (`MEDIA_PRICE_*`, `MEDIA_MATRIX_CODER_*_USD`).
+live `matrix-main` / `nemochonk-95b-mxfp4` LiteLLM rate ($3/M in / $15/M out).
+Rates live in `/home/chuck/homelab/.env` (`MEDIA_PRICE_*`,
+`MEDIA_MATRIX_CODER_*_USD`; the latter names are retained for compatibility).
 
 **Identity:** every job POST accepts optional `user`/`client` fields (forwarded by the
 media-mcp server); omitted → `unknown`. Per-job durable detail (work units, tokens,

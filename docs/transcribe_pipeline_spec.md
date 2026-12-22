@@ -109,8 +109,8 @@ One worker process per job, stages run sequentially in the job dir:
 6. mapping     deterministic guitar mapping (see §5) → tab data in analysis.json
 6.5 post       [deterministic] transpose → chord_style → capo → shape hints
               (see docs/transcribe_thor_spec.md; the LLM never sees this)
-7. polish      matrix-coder VLLM (same access as /storyboard): section labels,
-              lyrics cleanup, confidence notes → merged + diff-checked
+7. polish      primary LLM / Basalt matrix-main (same access as /storyboard):
+              section labels, lyrics cleanup, confidence notes → merged + diff-checked
 ```
 
 Stage details:
@@ -161,8 +161,11 @@ Stage details:
   All of it is deterministic post-processing; the LLM never sees or touches
   it. `notes.json` + `song.mid` are rewritten from the shifted events when a
   transpose is applied.
-- **7. polish** — single matrix-coder call (thinking OFF, like the vision
-  server's batches). **Input** (compact — never the full note dump):
+- **7. polish** — single primary-LLM call through Basalt (`matrix-main` /
+  `nemochonk-95b-mxfp4`), with the deterministic fallback described below.
+  The old Qwen thinking-off fields are not assumed to disable NemoChonk
+  reasoning; see `docs/basalt_daily_swap_runbook.md` step 5.
+  **Input** (compact — never the full note dump):
   ```json
   {"title": null, "key": "E minor", "bpm": 128,
    "sections": [{"index": 0, "start_s": 0, "end_s": 12.3,
@@ -412,7 +415,7 @@ Standard tuning, open-string MIDI: `E2=40, A2=45, D3=50, G3=55, B3=59, E4=64`
 | sections | ~5 s | — |
 | demucs (if `stems`) | 60–120 s | ~4 GB |
 | whisper large-v3 | 30–60 s | ~3 GB |
-| LLM polish (matrix-coder) | 30–60 s | existing vLLM serving |
+| LLM polish (primary LLM / Basalt) | 30–60 s | Basalt :8000 serving |
 | **Total** | **~3–8 min** | peak ~4 GB (stems) |
 
 Fits the existing GPU-lock/VRAM-budget machinery; stages run sequentially in
