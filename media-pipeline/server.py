@@ -8,6 +8,7 @@ Flows (each returns a job_id; poll GET /jobs/{id}):
   POST /tts          text -> speech (XTTS-v2; voice = trailer | default | a
                       library name from GET /voices | a reference wav path,
                       or explicit reference_audio)
+  POST /audiobook    book (JSON source or multipart upload) -> chaptered M4B
   POST /music        prompt+lyrics -> song (ACE-Step 1.5)
   POST /sfx          video -> synced SFX bed (MMAudio)
   POST /upscale      video -> 1080p (A2=Ultrasharp fast | B=SeedVR2 quality)
@@ -58,6 +59,7 @@ import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -67,12 +69,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 import uvicorn
 
 import workflows as wf
 import comfy_client as cc
+import audiobooks as ab
 
 RUN_DIR = Path("/home/chuck/data/comfyui/run")
 JOB_DIR = RUN_DIR / "media_jobs"
@@ -237,6 +240,59 @@ MUSIC_MAX_DURATION_S = int(os.environ.get("MUSIC_MAX_DURATION_S", "240"))
 MEDIA_DL_SECRET = os.environ.get("MEDIA_DL_SECRET", "")
 UPLOAD_MAX_MB = int(os.environ.get("MEDIA_UPLOAD_MAX_MB", "500"))
 UPLOADS_DIR = JOB_DIR / "uploads"
+AUDIOBOOK_JSON_BODY_BYTES = int(os.environ.get("AUDIOBOOK_JSON_BODY_BYTES", str(1024 * 1024)))
+AUDIOBOOK_MULTIPART_OVERHEAD_BYTES = int(os.environ.get(
+    "AUDIOBOOK_MULTIPART_OVERHEAD_BYTES", str(2 * 1024 * 1024)))
+
+
+@app.middleware("http")
+async def _limit_audiobook_and_tts_body(request: Request, call_next):
+    """Spool bounded request bodies before FastAPI parses or routes them."""
+    path = request.url.path
+    if path not in ("/tts", "/audiobook", "/audiobook/upload"):
+        return await call_next(request)
+    multipart = request.headers.get("content-type", "").lower().startswith(
+        "multipart/form-data")
+    cap = (UPLOAD_MAX_MB * 1024 * 1024 + AUDIOBOOK_MULTIPART_OVERHEAD_BYTES
+           if multipart and path != "/tts" else AUDIOBOOK_JSON_BODY_BYTES)
+    raw_length = request.headers.get("content-length")
+    if raw_length is not None:
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return JSONResponse(status_code=400, content={"error": "invalid Content-Length"})
+        if length < 0:
+            return JSONResponse(status_code=400, content={"error": "invalid Content-Length"})
+        if length > cap:
+            return JSONResponse(status_code=413, content={"error": "request body is too large"})
+
+    # Spool instead of joining chunks in memory.  Replaying the bounded body
+    # also makes chunked requests obey exactly the same cap as Content-Length.
+    buffer = tempfile.SpooledTemporaryFile(max_size=1024 * 1024)
+    received = 0
+    try:
+        async for chunk in request.stream():
+            received += len(chunk)
+            if received > cap:
+                return JSONResponse(status_code=413, content={"error": "request body is too large"})
+            buffer.write(chunk)
+        buffer.seek(0)
+
+        async def replay_receive():
+            chunk = buffer.read(65536)
+            return {"type": "http.request", "body": chunk, "more_body": bool(chunk)}
+
+        request._receive = replay_receive
+        request._stream_consumed = False
+        return await call_next(request)
+    finally:
+        buffer.close()
+
+# Audiobook ingestion is CPU/local-tool work; narration uses the existing XTTS
+# worker and therefore the same bounded job queue as /tts.  Source roots are
+# explicit: never turn the LAN-only upload API into arbitrary host-file access.
+AUDIOBOOK_MAX_STYLE_CHARS = ab.MAX_STYLE_CHARS
+AUDIOBOOK_RESUME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # Job-dir retention: media_jobs/ accumulates one dir per job (inputs, outputs,
 # intermediates) plus uploads/, so it grows without bound. A background sweeper
@@ -547,6 +603,17 @@ def copy_comfy_outputs(jid: str, outputs: dict, prefix_filter: str = "") -> list
     return paths
 
 
+def _run_bounded_text(cmd: list[str], timeout: float):
+    """Run a Docker/book command with bounded stdout/stderr and text decoding."""
+    try:
+        result = ab._run_tool([str(arg) for arg in cmd], timeout=timeout)
+    except ab.AudiobookError as e:
+        raise RuntimeError(str(e)) from e
+    return subprocess.CompletedProcess(
+        cmd, result.returncode, result.stdout.decode("utf-8", errors="replace"),
+        result.stderr.decode("utf-8", errors="replace"))
+
+
 def run_worker(worker: str, args: list[str], timeout: float = 3600,
                env_keys: tuple[str, ...] = ()) -> str:
     """Run a worker script inside the comfyui container (GPU work).
@@ -561,7 +628,7 @@ def run_worker(worker: str, args: list[str], timeout: float = 3600,
             # With no =value, the Docker CLI inherits KEY from this process.
             cmd += ["-e", key]
     cmd += [CONTAINER, py, f"{WORKERS}/{worker}"] + args
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    r = _run_bounded_text(cmd, timeout)
     if r.returncode != 0:
         raise RuntimeError(f"worker failed: {r.stderr[-2000:]}")
     for line in r.stdout.strip().splitlines():
@@ -891,7 +958,7 @@ def flow_shots(payload: dict, jid: str, keyframe_name: str):
 def _load_voices_manifest() -> dict:
     if VOICES_MANIFEST.exists():
         try:
-            d = json.loads(VOICES_MANIFEST.read_text())
+            d = json.loads(ab.read_file_bounded(VOICES_MANIFEST, 4 * 1024 * 1024).decode("utf-8"))
             if isinstance(d, dict) and isinstance(d.get("voices"), dict):
                 return d
         except Exception as e:
@@ -900,10 +967,7 @@ def _load_voices_manifest() -> dict:
 
 
 def _save_voices_manifest(m: dict) -> None:
-    VOICES_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = VOICES_MANIFEST.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(m, indent=2) + "\n")
-    tmp.replace(VOICES_MANIFEST)  # atomic
+    ab.atomic_write_text(VOICES_MANIFEST, json.dumps(m, indent=2) + "\n")
 
 
 def _seed_voices_manifest() -> None:
@@ -990,28 +1054,44 @@ def _resolve_voice(voice: str) -> tuple[str, str]:
 
 def _probe_duration_s(path) -> float:
     """ffprobe duration in seconds (host path; ffprobe runs in the container)."""
-    r = subprocess.run(["docker", "exec", "-u", "comfy", CONTAINER, "ffprobe",
-                        "-v", "quiet", "-show_entries", "format=duration",
-                        "-of", "csv=p=0", to_container_any(str(path))],
-                       capture_output=True, text=True, timeout=120)
+    r = _run_bounded_text(["docker", "exec", "-u", "comfy", CONTAINER, "ffprobe",
+                           "-v", "quiet", "-show_entries", "format=duration",
+                           "-of", "csv=p=0", to_container_any(str(path))], 120)
     if r.returncode != 0:
         raise RuntimeError(f"ffprobe failed: {r.stderr[-500:]}")
-    return float(r.stdout.strip())
+    duration = float(r.stdout.strip())
+    if not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError(f"ffprobe returned an invalid duration: {duration!r}")
+    return duration
 
 
 def flow_tts(payload: dict, jid: str):
-    out_host = JOB_DIR / jid / "vo.wav"
-    out_container = f"{JOB_DIR_CONTAINER}/{jid}/vo.wav"  # worker runs inside container
+    job_dir = _audiobook_writable_dir(JOB_DIR / jid, root=JOB_DIR, exact=True)
+    out_host = job_dir / "vo.wav"
+    out_partial = ab.secure_temp_path(job_dir, ".vo-", ".wav")
+    out_container = to_container_any(str(out_partial))  # worker runs inside container
     ref = str(payload.get("reference_audio") or payload.get("voice") or "trailer").strip()
     kind, val = _resolve_voice(ref)
-    args = ["--text", payload["text"]]
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > 100000 or "\x00" in text:
+        raise ValueError("text must be non-empty, at most 100000 characters, and contain no NUL")
+    text_path = job_dir / "tts-input.txt"
+    ab.atomic_write_text(text_path, text)
+    args = ["--text-file", to_container_any(str(text_path))]
     if kind == "voice":
         args += ["--voice", val]
     else:
         args += ["--reference-audio", val]
     args += ["--out", out_container]
     _ensure_vram_headroom("tts", jid)
-    run_worker("tts_worker.py", args, timeout=1800)
+    try:
+        run_worker("tts_worker.py", args, timeout=1800)
+        if not out_partial.is_file() or out_partial.stat().st_size == 0:
+            raise RuntimeError("TTS did not create a non-empty output")
+        out_partial.replace(out_host)
+    except Exception:
+        out_partial.unlink(missing_ok=True)
+        raise
     return {"audio": str(out_host)}
 
 
@@ -1096,21 +1176,42 @@ def flow_voices_add(payload: dict, jid: str):
                          f"{VOICES_REF_MIN_S:.0f}-{VOICES_REF_MAX_S:.0f}s "
                          "(>=6s recommended for stable cloning)")
     # Normalize to 16k mono wav in the job dir, then install into the library.
-    ref_job = JOB_DIR / jid / "ref_16k.wav"
-    run_ffmpeg(["-y", "-i", to_container_any(str(src)), "-ac", "1", "-ar", "16000",
-                "-c:a", "pcm_s16le", to_container_any(str(ref_job))])
+    job_dir = _audiobook_writable_dir(JOB_DIR / jid, root=JOB_DIR, exact=True)
+    ref_partial = ab.secure_temp_path(job_dir, ".ref-", ".wav")
+    ref_job = job_dir / "ref_16k.wav"
+    try:
+        run_ffmpeg(["-y", "-i", to_container_any(str(src)), "-ac", "1", "-ar", "16000",
+                    "-c:a", "pcm_s16le", to_container_any(str(ref_partial))])
+        if not ref_partial.is_file() or ref_partial.stat().st_size == 0:
+            raise RuntimeError("voice reference normalization did not create audio")
+        ref_partial.replace(ref_job)
+    finally:
+        ref_partial.unlink(missing_ok=True)
     VOICES_DIR.mkdir(parents=True, exist_ok=True)
     ref_host = VOICES_DIR / f"{name}_ref.wav"
-    shutil.copy2(ref_job, ref_host)
+    ab.atomic_copy(ref_job, ref_host)
     # Sample with the new voice (GPU) so it can be auditioned immediately.
     sample_text = str(payload.get("sample_text") or VOICES_SAMPLE_TEXT)
+    if len(sample_text) > 100000 or "\x00" in sample_text:
+        raise ValueError("sample_text must be at most 100000 characters and contain no NUL")
+    sample_text_path = job_dir / "sample-input.txt"
+    ab.atomic_write_text(sample_text_path, sample_text)
+    sample_partial = ab.secure_temp_path(job_dir, ".sample-", ".wav")
+    sample_job = job_dir / "sample.wav"
     _ensure_vram_headroom("tts", jid)
-    run_worker("tts_worker.py",
-               ["--text", sample_text, "--reference-audio", to_container_any(ref_host),
-                "--out", f"{JOB_DIR_CONTAINER}/{jid}/sample.wav"],
-               timeout=1800)
+    try:
+        run_worker("tts_worker.py",
+                   ["--text-file", to_container_any(str(sample_text_path)),
+                    "--reference-audio", to_container_any(ref_host),
+                    "--out", to_container_any(str(sample_partial))],
+                   timeout=1800)
+        if not sample_partial.is_file() or sample_partial.stat().st_size == 0:
+            raise RuntimeError("TTS did not create a non-empty voice sample")
+        sample_partial.replace(sample_job)
+    finally:
+        sample_partial.unlink(missing_ok=True)
     sample_host = VOICES_DIR / f"{name}_sample.wav"
-    shutil.copy2(JOB_DIR / jid / "sample.wav", sample_host)
+    ab.atomic_copy(sample_job, sample_host)
     # Manifest upsert (atomic; keeps the existing description on re-register).
     m = _load_voices_manifest()
     prev = m["voices"].get(name, {})
@@ -1369,7 +1470,7 @@ def _shot_spec(s) -> dict:
 def run_ffmpeg(args, timeout=1800):
     """Run ffmpeg inside the ComfyUI container (ffmpeg is not installed on the host)."""
     cmd = ["docker", "exec", "-u", "comfy", CONTAINER, "ffmpeg"] + [str(a) for a in args]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    r = _run_bounded_text(cmd, timeout)
     if r.returncode != 0:
         # ffmpeg ends stderr with version/stream info, so the useful error is
         # often earlier — include the first Error line plus the tail.
@@ -2321,6 +2422,653 @@ def flow_assemble(payload: dict, jid: str):
     return _result()
 
 
+# ------------------------------------------------------------------ audiobooks
+# Book ingestion is deterministic and CPU-only.  Narration reuses the existing
+# XTTS worker; ffmpeg writes one chaptered M4B only after every chapter has a
+# valid audio stream.  The manifest is saved after every unit so a new job can
+# resume from a previous job directory without restarting the whole book.
+
+
+def _audiobook_writable_dir(path: Path, *, root: Path | None = None,
+                            exact: bool = False) -> Path:
+    """Create a confined job subdirectory writable by the ComfyUI uid 1024 worker."""
+    path = Path(path)
+    absolute = Path(os.path.abspath(path))
+
+    def check_confined():
+        if path.is_symlink() or (exact and path.resolve() != absolute):
+            raise RuntimeError(f"audiobook directory must not contain symlinks: {path}")
+        if root is not None:
+            root_path = Path(root).resolve()
+            resolved = path.resolve()
+            if resolved != root_path and root_path not in resolved.parents:
+                raise RuntimeError(f"audiobook directory escapes its work root: {path}")
+
+    check_confined()
+    path.mkdir(parents=True, exist_ok=True)
+    check_confined()
+    try:
+        path.chmod(0o777)
+    except OSError as e:
+        # The host user may not own a directory created by _mkdir_job (uid
+        # 1024), while the pipeline container is root.  Use the same docker
+        # fallback as the existing job setup when direct chmod is not allowed.
+        try:
+            r = subprocess.run(["docker", "exec", "-u", "comfy", CONTAINER,
+                                "chmod", "777", to_container_any(str(path))],
+                               capture_output=True, text=True, timeout=30)
+        except Exception:
+            r = None
+        if r is None or r.returncode != 0:
+            detail = r.stderr[-300:] if r is not None else str(e)
+            raise RuntimeError(f"could not make audiobook directory writable: {path}: {detail}") from e
+    return path
+
+
+def _audiobook_bool(value, default=False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _audiobook_int(value, name: str, default: int, minimum: int, maximum: int) -> int:
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer in {minimum}..{maximum}")
+    if isinstance(value, float):
+        if not math.isfinite(value) or not value.is_integer():
+            raise ValueError(f"{name} must be an integer in {minimum}..{maximum}")
+        value = int(value)
+    try:
+        result = int(value)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise ValueError(f"{name} must be an integer in {minimum}..{maximum}") from e
+    if not minimum <= result <= maximum:
+        raise ValueError(f"{name} must be an integer in {minimum}..{maximum}")
+    return result
+
+
+def _validate_audiobook_payload(payload: dict, require_source: bool = True) -> dict:
+    if not isinstance(payload, dict):
+        raise ValueError("audiobook payload must be a JSON object")
+    p = dict(payload)
+    resume = str(p.get("resume_job_id") or "").strip()
+    if resume and not AUDIOBOOK_RESUME_ID_RE.fullmatch(resume):
+        raise ValueError("resume_job_id must be a media job ID")
+    source = str(p.get("source") or "").strip()
+    if require_source and not source and not resume:
+        raise ValueError("source (an EPUB, MOBI, PDF, TXT, MD, or book folder) is required")
+    is_resume = bool(resume)
+    voice = str(p.get("reference_audio") or p.get("voice") or "").strip()
+    if not voice and not is_resume:
+        voice = "default"
+    if voice:
+        # This is the same validation as /tts, including library names and
+        # confined reference-wav paths.
+        _resolve_voice(voice)
+    # An omitted provider on resume inherits the old manifest in flow_audiobook;
+    # an explicit provider is still validated before queuing.
+    provider = (None if is_resume and not p.get("provider") else
+                ab.normalize_provider(str(p.get("provider") or ab.DEFAULT_PROVIDER)))
+    style = p.get("style_prompt")
+    if style is None:
+        style = p.get("style")
+    if style is None and not is_resume:
+        style = ""
+    if style is not None and (not isinstance(style, str)
+                              or len(style) > AUDIOBOOK_MAX_STYLE_CHARS
+                              or "\x00" in style):
+        raise ValueError(f"style_prompt must be text of at most {AUDIOBOOK_MAX_STYLE_CHARS} characters")
+    max_chars = p.get("max_chars")
+    if max_chars is None and not is_resume:
+        max_chars = ab.DEFAULT_MAX_CHARS
+    if max_chars is not None:
+        max_chars = _audiobook_int(max_chars, "max_chars", ab.DEFAULT_MAX_CHARS, 20, 100000)
+    retries = _audiobook_int(p.get("retries"), "retries", 2, 0, 2)
+    ocr = p.get("ocr")
+    if ocr is None and not is_resume:
+        ocr = True
+    if ocr is not None:
+        ocr = _audiobook_bool(ocr, True)
+    p.update({
+        "source": source or None,
+        "resume_job_id": resume or None,
+        "voice": voice or None,
+        "provider": provider,
+        "style_prompt": style,
+        "max_chars": max_chars,
+        "retries": retries,
+        "ocr": ocr,
+    })
+    return p
+
+
+def _resolve_audiobook_source(value) -> Path:
+    """Resolve a book path without exposing arbitrary host files.
+
+    Normal callers use media_jobs/RUN_DIR paths or an uploaded file.  An
+    operator may explicitly set AUDIOBOOK_SOURCE_ROOT for a read-only local
+    Examples/fixture directory (for example the laptop pilot's source area).
+    """
+    raw = Path(str(value)).expanduser()
+    candidates = [raw] if raw.is_absolute() else [RUN_DIR / raw, JOB_DIR / raw]
+    source = next((p for p in candidates if p.exists()), candidates[0]).resolve()
+    if not source.exists():
+        raise FileNotFoundError(f"book source not found: {source}")
+    roots = [JOB_DIR.resolve(), RUN_DIR.resolve(), BASEDIR.resolve(),
+             ab.DEFAULT_SOURCE_ROOT.resolve()]
+    extra_root = os.environ.get("AUDIOBOOK_SOURCE_ROOT", "").strip()
+    if extra_root:
+        roots.append(Path(extra_root).expanduser().resolve())
+    if not any(source == root or root in source.parents for root in roots):
+        raise ValueError("book source must be under media_jobs, the ComfyUI run/basedir, "
+                         "or AUDIOBOOK_SOURCE_ROOT")
+    return source
+
+
+def _audiobook_output_root(value: str, source: Path) -> Path:
+    """Resolve a pickup directory without allowing source/NAS writes."""
+    root = Path(value).expanduser().resolve()
+    protected = [
+        Path("/mnt/lego"),
+        Path("/mnt/lego-media-store"),
+        Path("/media-store"),
+        Path("/publish"),
+        Path("/home/chuck/data/media"),
+        ab.DEFAULT_SOURCE_ROOT.resolve(),
+    ]
+    # Do not write new artifacts into the source file's collection or an
+    # explicitly configured source root. A parent workspace remains allowed.
+    protected.append(source if source.is_dir() else source.parent)
+    if source.is_dir():
+        protected.append(source.parent)
+    source_root = os.environ.get("AUDIOBOOK_SOURCE_ROOT", "").strip()
+    if source_root:
+        protected.append(Path(source_root).expanduser().resolve())
+    protected = [path.resolve() for path in protected]
+    if any(root == path or path in root.parents for path in protected):
+        raise ValueError(
+            "AUDIOBOOK_OUTPUT_DIR must be a local pickup directory outside "
+            "source collections and NAS mounts")
+    return root
+
+
+async def _save_audiobook_upload(jid: str, upload: UploadFile) -> Path:
+    filename = Path(upload.filename or "book.epub").name
+    if Path(filename).suffix.lower() not in ab.SUPPORTED_SUFFIXES:
+        raise ValueError("unsupported book format; use EPUB, MOBI, PDF, TXT, or MD")
+    job_dir = _audiobook_writable_dir(JOB_DIR / jid, root=JOB_DIR, exact=True)
+    ab.assert_folder_confined(job_dir, max_entries=100000)
+    dest = job_dir / "input" / filename
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    ab.assert_folder_confined(job_dir, max_entries=100000)
+    cap = UPLOAD_MAX_MB * 1024 * 1024
+    written = 0
+    fd, tmp_name = tempfile.mkstemp(prefix=".upload-", suffix=".part", dir=dest.parent)
+    partial = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fd = -1  # the context manager now owns the descriptor
+            while True:
+                chunk = await upload.read(1 << 20)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > cap:
+                    raise HTTPException(413, f"file exceeds {UPLOAD_MAX_MB}MB cap")
+                f.write(chunk)
+        if written == 0:
+            raise ValueError("uploaded book is empty")
+        os.chmod(partial, 0o666)
+        partial.replace(dest)
+    except Exception:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        partial.unlink(missing_ok=True)
+        raise
+    return dest
+
+
+async def _submit_audiobook_payload(payload: dict):
+    try:
+        p = _validate_audiobook_payload(payload)
+        if p.get("source"):
+            source = _resolve_audiobook_source(p["source"])
+            if source.is_file() and source.stat().st_size > UPLOAD_MAX_MB * 1024 * 1024:
+                raise HTTPException(413, f"file exceeds {UPLOAD_MAX_MB}MB cap")
+            p["source"] = str(source)
+    except HTTPException:
+        raise
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    with job_slot():
+        jid = new_job("audiobook", p)
+        enqueue_job(jid, "audiobook", p, {})
+    return {"job_id": jid}
+
+
+async def _submit_audiobook_upload(upload: UploadFile, form) -> dict:
+    p = {str(k): v for k, v in dict(form).items() if k != "file"}
+    try:
+        # The source is filled after the job directory has been created.  All
+        # other settings are validated before reserving a queue slot.
+        p = _validate_audiobook_payload(p, require_source=False)
+        filename = Path(upload.filename or "book.epub").name
+        if Path(filename).suffix.lower() not in ab.SUPPORTED_SUFFIXES:
+            raise ValueError("unsupported book format; use EPUB, MOBI, PDF, TXT, or MD")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    with job_slot():
+        jid = new_job("audiobook", p)
+        try:
+            dest = await _save_audiobook_upload(jid, upload)
+            p["source"] = str(dest)
+            JOBS[jid]["payload"] = p
+        except Exception as e:
+            set_status(jid, "error", error=f"submission failed: {type(e).__name__}: {e}")
+            raise
+        enqueue_job(jid, "audiobook", p, {})
+    return {"job_id": jid}
+
+
+def _audiobook_resume_dir(resume_id: str) -> Path:
+    if not AUDIOBOOK_RESUME_ID_RE.fullmatch(str(resume_id or "")):
+        raise ValueError("invalid resume_job_id")
+    old = (JOB_DIR / str(resume_id)).resolve()
+    if old.parent != JOB_DIR.resolve() or not old.is_dir():
+        raise FileNotFoundError(f"resume job directory not found: {resume_id}")
+    old_job = JOBS.get(resume_id)
+    if old_job and old_job.get("status") in ("queued", "running"):
+        raise ValueError("cannot resume a queued or running audiobook job")
+    return old
+
+
+def _resolve_resume_value(root: Path, value, label: str) -> Path:
+    """Resolve a manifest path without accepting parent-directory syntax."""
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"resume manifest has no valid {label}")
+    raw = Path(value).expanduser()
+    if ".." in raw.parts:
+        raise ValueError(f"unsafe path in resume manifest {label}")
+    candidate = raw if raw.is_absolute() else root / raw
+    return candidate.resolve()
+
+
+def _hydrate_audiobook_resume(old: Path, work_dir: Path, payload: dict) -> dict:
+    """Copy only confined, resumable inputs/state from an earlier job.
+
+    Final M4Bs and job ledgers are deliberately not copied.  Manifest paths are
+    resolved and checked before any copy so a tampered manifest cannot read or
+    write outside the old job or redirect the new job's source into a collection.
+    """
+    old = old.resolve()
+    work_dir = work_dir.resolve()
+    ab.assert_folder_confined(old, max_entries=100000)
+    old_manifest = ab.load_manifest(old)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("manifest.json", "text", "prompts", "audio", "tts"):
+        src = old / name
+        dest = work_dir / name
+        if src.is_dir():
+            shutil.copytree(src, dest, dirs_exist_ok=True)
+        elif src.is_file():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+    for src in old.glob("cover*"):
+        if src.is_file():
+            shutil.copy2(src, work_dir / src.name)
+    if old_manifest.get("cover"):
+        old_cover = _resolve_resume_value(old, old_manifest["cover"], "cover")
+        if old_cover != old and old not in old_cover.parents:
+            raise ValueError("resume cover escapes the old audiobook job")
+        if not old_cover.is_file():
+            raise ValueError("resume cover is missing from the old audiobook job")
+        resumed_cover = work_dir / old_cover.name
+        shutil.copy2(old_cover, resumed_cover)
+        old_manifest["cover"] = str(resumed_cover)
+        old_manifest = ab.save_manifest(work_dir, old_manifest)
+    old_source = _resolve_resume_value(old, old_manifest.get("source"), "source")
+    if not payload.get("source"):
+        if old_source == old or old in old_source.parents:
+            rel = old_source.relative_to(old)
+            dest = (work_dir / "input" / rel).resolve()
+            if work_dir not in dest.parents:
+                raise ValueError("resume source escapes the new audiobook job")
+            if old_source.is_file():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(old_source, dest)
+                payload["source"] = str(dest)
+            else:
+                payload["source"] = str(old_source)
+        else:
+            # Folder-based books may legitimately live in AUDIOBOOK_SOURCE_ROOT.
+            # _resolve_audiobook_source applies the allowlist before ingestion.
+            payload["source"] = str(old_source)
+    return old_manifest
+
+
+def _probe_audiobook(path: Path) -> dict:
+    """ffprobe an M4B, including chapter markers and embedded cover stream."""
+    r = _run_bounded_text([
+        "docker", "exec", "-u", "comfy", CONTAINER, "ffprobe", "-v", "error",
+        "-show_format", "-show_streams", "-show_chapters", "-of", "json",
+        to_container_any(str(path)),
+    ], 120)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffprobe audiobook failed: {r.stderr[-500:]}")
+    data = json.loads(r.stdout or "{}")
+    streams = data.get("streams") or []
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    video = [s for s in streams if s.get("codec_type") == "video"]
+    duration = float((data.get("format") or {}).get("duration") or 0)
+    if not audio or not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError("final M4B has no valid audio stream/duration")
+    return {
+        "duration_s": round(duration, 3),
+        "audio_codecs": [s.get("codec_name") for s in audio],
+        "chapter_markers": len(data.get("chapters") or []),
+        "cover_embedded": bool(video),
+        "size_bytes": int((data.get("format") or {}).get("size") or 0),
+    }
+
+
+def _valid_audiobook_audio(path: Path) -> float | None:
+    if not path.is_file() or path.stat().st_size < 44:
+        return None
+    try:
+        duration = _probe_duration_s(path)
+    except Exception:
+        return None
+    return duration if duration > 0 else None
+
+
+def _audiobook_cover_path(work_dir: Path, manifest: dict) -> Path | None:
+    """Return a cover only when it is confined to this job's work directory."""
+    raw = manifest.get("cover")
+    if not raw:
+        return None
+    root = work_dir.resolve()
+    cover = _resolve_resume_value(root, raw, "cover")
+    if cover != root and root not in cover.parents:
+        raise ValueError("audiobook cover escapes the work directory")
+    return cover if cover.is_file() else None
+
+
+def flow_audiobook(payload: dict, jid: str):
+    work_dir = _audiobook_writable_dir(JOB_DIR / jid, root=JOB_DIR, exact=True)
+    ab.assert_folder_confined(work_dir, max_entries=100000)
+    resume_id = payload.get("resume_job_id")
+    if resume_id:
+        _hydrate_audiobook_resume(_audiobook_resume_dir(resume_id), work_dir, payload)
+    old_manifest = ab.load_manifest(work_dir) if (work_dir / "manifest.json").is_file() else None
+    old_settings = (old_manifest or {}).get("settings") or {}
+    voice = str(payload.get("voice") or (old_manifest or {}).get("voice") or "default")
+    provider = ab.normalize_provider(
+        str(payload.get("provider") or (old_manifest or {}).get("provider")
+            or ab.DEFAULT_PROVIDER))
+    style = payload.get("style_prompt")
+    if style is None:
+        style = (old_manifest or {}).get("style_prompt", "")
+    max_chars = payload.get("max_chars") or old_settings.get("max_chars", ab.DEFAULT_MAX_CHARS)
+    ocr = payload.get("ocr")
+    if ocr is None:
+        ocr = old_settings.get("ocr", True)
+    payload.update({"voice": voice, "provider": provider, "style_prompt": style,
+                    "max_chars": max_chars, "ocr": _audiobook_bool(ocr, True)})
+    JOBS[jid]["payload"] = payload
+    if ab.provider_style_capabilities(provider).supports_style_prompt:
+        raise ValueError(
+            f"provider {provider!r} needs a provider-specific executor adapter; "
+            "the Matrix XTTS-v2 worker cannot apply native style text")
+    try:
+        source = _resolve_audiobook_source(payload["source"])
+        _resolve_voice(str(payload.get("reference_audio") or voice))
+        manifest = ab.ingest_book(
+            source, work_dir, voice=voice, provider=provider, style_prompt=style,
+            max_chars=int(max_chars), ocr=_audiobook_bool(ocr, True),
+            allow_work_root=JOB_DIR,
+        )
+        # A resumed upload may have been copied to a new job directory.  Keep
+        # the manifest's source current while retaining its original hash.
+        if manifest.get("source") != str(source):
+            manifest["source"] = str(source)
+            manifest = ab.save_manifest(work_dir, manifest)
+    except (ValueError, OSError) as e:
+        raise ValueError(str(e)) from e
+
+    chapters = manifest["chapters"]
+    total = len(chapters)
+
+    def progress(stage: str, completed: int, label: str):
+        JOBS[jid]["progress"] = {"stage": stage, "completed": completed,
+                                 "total": total, "label": label}
+
+    progress("ingest", 0, f"ingested {total} chapter(s)")
+    resumed = 0
+    retries = int(payload.get("retries", 2))
+    try:
+        timeout = float(os.environ.get("AUDIOBOOK_TTS_TIMEOUT_S", "1800"))
+    except (TypeError, ValueError) as e:
+        raise ValueError("AUDIOBOOK_TTS_TIMEOUT_S must be a finite positive number") from e
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("AUDIOBOOK_TTS_TIMEOUT_S must be a finite positive number")
+    for index, chapter in enumerate(chapters, 1):
+        audio = ab.chapter_audio_path(work_dir, chapter)
+        duration = _valid_audiobook_audio(audio)
+        if duration is not None:
+            # Also covers a crash after ffmpeg wrote audio but before the
+            # manifest update: validate and adopt it rather than duplicating TTS.
+            chapter.update({"status": "done", "duration_s": round(duration, 3),
+                            "audio": audio.relative_to(work_dir).as_posix()})
+            manifest = ab.save_manifest(work_dir, manifest)
+            resumed += 1
+            progress("narrate", index, f"reused chapter {index}/{total}")
+            continue
+        # The Matrix worker is XTTS-v2 only: source text, never style text.
+        text_path = ab.narration_text_path(work_dir, chapter)
+        text = ab.narration_prompt(work_dir, manifest, chapter)
+        if not text:
+            raise ValueError(f"chapter {index} has no text")
+        _audiobook_writable_dir(work_dir / "tts", root=work_dir)
+        _audiobook_writable_dir(audio.parent, root=work_dir)
+        tts_out = ab.secure_temp_path(
+            work_dir / "tts", prefix=f".{chapter['id']}-", suffix=".wav")
+        partial_audio = ab.secure_temp_path(
+            audio.parent, prefix=f".{chapter['id']}-", suffix=".partial.wav")
+        ref = str(payload.get("reference_audio") or voice)
+        kind, value = _resolve_voice(ref)
+        # Pass the UTF-8 text through a file, not argv.  Large Unicode books
+        # can otherwise exceed the operating system's per-argument size limit.
+        args = ["--text-file", to_container_any(str(text_path))]
+        if kind == "voice":
+            args += ["--voice", value]
+        else:
+            args += ["--reference-audio", value]
+        args += ["--out", to_container_any(str(tts_out))]
+        language = str(manifest.get("language") or "en").strip()[:64] or "en"
+        args += ["--language", language]
+        last_error = None
+        for attempt in range(retries + 1):
+            chapter.update({"status": "running", "attempts": attempt + 1})
+            manifest = ab.save_manifest(work_dir, manifest)
+            try:
+                # Serialize the actual GPU worker with other ComfyUI flows;
+                # the outer FIFO remains the only job-queue authority.
+                with GPU_LOCK:
+                    _ensure_vram_headroom("tts", jid)
+                    run_worker("tts_worker.py", args, timeout=timeout)
+                if not tts_out.is_file() or tts_out.stat().st_size == 0:
+                    raise RuntimeError(f"TTS did not create {tts_out}")
+                run_ffmpeg(["-y", "-i", to_container_any(str(tts_out)),
+                            "-ac", "1", "-ar", str(ab.DEFAULT_SAMPLE_RATE),
+                            "-c:a", "pcm_s16le", to_container_any(str(partial_audio))],
+                           timeout=300)
+                duration = _valid_audiobook_audio(partial_audio)
+                if duration is None:
+                    raise RuntimeError(f"invalid normalized audio for {chapter['id']}")
+                partial_audio.replace(audio)
+                chapter.update({"status": "done", "audio": audio.relative_to(work_dir).as_posix(),
+                                "duration_s": round(duration, 3), "error": None})
+                manifest = ab.save_manifest(work_dir, manifest)
+                last_error = None
+                break
+            except Exception as e:  # retry only the current chapter/unit
+                last_error = e
+                if attempt < retries:
+                    time.sleep(min(2 ** attempt, 4))
+        if last_error is not None:
+            chapter.update({"status": "error", "error": str(last_error)})
+            manifest = ab.save_manifest(work_dir, manifest)
+            # Keep any previous good M4B and remove only this chapter's partials.
+            partial_audio.unlink(missing_ok=True)
+            tts_out.unlink(missing_ok=True)
+            raise RuntimeError(f"audiobook chapter {index}/{total} failed after "
+                               f"{retries + 1} attempt(s): {last_error}")
+        progress("narrate", index, f"narrated chapter {index}/{total}")
+
+    durations = []
+    for chapter in chapters:
+        audio = ab.chapter_audio_path(work_dir, chapter)
+        duration = _valid_audiobook_audio(audio)
+        if duration is None:
+            raise RuntimeError(f"chapter audio is missing or invalid: {audio}")
+        chapter["duration_s"] = round(duration, 3)
+        durations.append(duration)
+    manifest = ab.save_manifest(work_dir, manifest)
+    concat = ab.write_concat_file(
+        work_dir, manifest, path_transform=lambda p: to_container_any(str(p)))
+    ffmeta = ab.write_ffmetadata(work_dir, manifest, durations)
+    progress("finalize", total, "writing chaptered M4B")
+
+    cover = _audiobook_cover_path(work_dir, manifest)
+    if cover and cover.suffix.lower() not in (".jpg", ".jpeg"):
+        jpg_cover = ab.secure_temp_path(work_dir, ".cover-", ".jpg")
+        run_ffmpeg(["-y", "-i", to_container_any(str(cover)), "-frames:v", "1",
+                    "-q:v", "2", to_container_any(str(jpg_cover))], timeout=300)
+        cover = jpg_cover
+    final = work_dir / "audiobook.m4b"
+    partial = ab.secure_temp_path(work_dir, ".audiobook-", ".partial.m4b")
+    cmd = ["-y", "-f", "concat", "-safe", "0", "-i", to_container_any(str(concat))]
+    if cover:
+        cmd += ["-i", to_container_any(str(cover))]
+    cmd += ["-i", to_container_any(str(ffmeta))]
+    metadata_index = 2 if cover else 1
+    cmd += ["-map", "0:a:0"]
+    if cover:
+        cmd += ["-map", "1:v:0"]
+    cmd += ["-map_metadata", str(metadata_index), "-map_chapters", str(metadata_index),
+            "-c:a", "aac", "-b:a", str(manifest["settings"]["audio_bitrate"])]
+    if cover:
+        cmd += ["-c:v", "copy", "-disposition:v:0", "attached_pic"]
+    cmd += ["-movflags", "+faststart", to_container_any(str(partial))]
+    local_output = None
+    final_backup = None
+    local_backup = None
+    final_commit_attempted = False
+    local_commit_attempted = False
+
+    def cleanup_backup(path):
+        if path is not None:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as e:
+                logger.warning("could not remove audiobook backup %s: %s", path, e)
+
+    try:
+        run_ffmpeg(cmd, timeout=1800)
+        probe = _probe_audiobook(partial)
+        if probe["chapter_markers"] != total:
+            raise RuntimeError(f"M4B chapter marker mismatch: {probe['chapter_markers']} != {total}")
+        if cover and not probe["cover_embedded"]:
+            raise RuntimeError("M4B cover was not embedded")
+
+        # Optional operator-configured local pickup directory. It is never a
+        # source collection and is never a NAS publish/sync operation.
+        output_root = os.environ.get("AUDIOBOOK_OUTPUT_DIR", "").strip()
+        if output_root:
+            root = _audiobook_output_root(output_root, source)
+            root.mkdir(parents=True, exist_ok=True)
+            local_output = root / f"{ab.slugify(manifest['title'])}.m4b"
+            if local_output == final or local_output.is_symlink():
+                raise RuntimeError("audiobook pickup must be a distinct regular file")
+            if local_output.exists():
+                local_backup = ab.backup_file(
+                    local_output, ab.secure_temp_path(root, ".previous-pickup-", ".m4b"))
+        if final.is_symlink():
+            raise RuntimeError("refusing to replace a symlinked audiobook output")
+        if final.exists():
+            final_backup = ab.backup_file(
+                final, ab.secure_temp_path(work_dir, ".previous-final-", ".m4b"))
+
+        # Both destinations are rolled back if either commit or the manifest
+        # update fails.  The pickup is copied from the validated new final file.
+        final_commit_attempted = True
+        partial.replace(final)
+        if local_output is not None:
+            local_commit_attempted = True
+            ab.atomic_copy(final, local_output)
+        manifest["output"] = {"path": str(final), "status": "done",
+                              "duration_s": probe["duration_s"],
+                              "chapter_markers": probe["chapter_markers"]}
+        if local_output:
+            manifest["output"]["local_path"] = str(local_output)
+        manifest = ab.save_manifest(work_dir, manifest)
+    except Exception as original:
+        if local_commit_attempted:
+            try:
+                if local_backup is not None:
+                    os.replace(local_backup, local_output)
+                    local_backup = None
+                else:
+                    local_output.unlink(missing_ok=True)
+            except OSError as e:
+                logger.error("could not roll back pickup %s: %s", local_output, e)
+        if final_commit_attempted:
+            try:
+                if final_backup is not None:
+                    os.replace(final_backup, final)
+                    final_backup = None
+                else:
+                    final.unlink(missing_ok=True)
+            except OSError as e:
+                logger.error("could not roll back job M4B %s: %s", final, e)
+        partial.unlink(missing_ok=True)
+        if not final_commit_attempted:
+            cleanup_backup(final_backup)
+        if not local_commit_attempted:
+            cleanup_backup(local_backup)
+        raise original
+    else:
+        cleanup_backup(final_backup)
+        cleanup_backup(local_backup)
+
+    progress("done", total, "M4B complete")
+    return {
+        "audiobook": str(final),
+        "m4b": str(final),
+        "manifest": str(work_dir / "manifest.json"),
+        "provider": manifest.get("provider") or ab.DEFAULT_PROVIDER,
+        "style_application": manifest.get("style_application") or ab.style_application(
+            manifest.get("provider") or ab.DEFAULT_PROVIDER,
+            manifest.get("style_prompt", "")),
+        "chapters": total,
+        "chapter_markers": probe["chapter_markers"],
+        "duration_s": probe["duration_s"],
+        "resumed_chapters": resumed,
+        "cover": str(cover) if cover else None,
+        "cover_embedded": probe["cover_embedded"],
+        "local_output": str(local_output) if local_output else None,
+    }
+
+
 # ------------------------------------------------------------------ runner
 FLOW_MAP = {
     "storyboard": flow_storyboard,
@@ -2328,6 +3076,7 @@ FLOW_MAP = {
     "images_edit": flow_images_edit,
     "shots": flow_shots,
     "tts": flow_tts,
+    "audiobook": flow_audiobook,
     "voices_add": flow_voices_add,
     "music": flow_music,
     "sfx": flow_sfx,
@@ -2390,7 +3139,8 @@ def health():
                      "job-progress", "projects", "storyboard-pages",
                      "animatic", "extract-frame", "assemble-grade",
                      "qc-montage", "montage", "lipsync",
-                     "montage-image", "upscale-image", "separate-stems"],
+                     "montage-image", "upscale-image", "separate-stems",
+                     "audiobook", "audiobook-resume"],
         # T4: ACE-Step duration cap (verified via audit; env-overridable).
         "music_max_duration_s": MUSIC_MAX_DURATION_S,
         "retention_days": MEDIA_JOB_RETENTION_DAYS,
@@ -2794,6 +3544,39 @@ async def api_tts(payload: dict):
         jid = new_job("tts", payload)
         enqueue_job(jid, "tts", payload, {})
     return {"job_id": jid}
+
+
+@app.post("/audiobook")
+async def api_audiobook(request: Request):
+    """Submit a book as JSON or multipart form data.
+
+    JSON: ``{source, voice?, provider="xtts-v2", style_prompt?, max_chars?,
+    retries?, ocr?}``.  XTTS-v2 records but does not apply style text.
+    Multipart: ``file`` plus the same settings as form fields.  A book folder
+    can be used as ``source`` when it is under an approved source root.  The
+    response follows every other flow: ``{job_id}``; poll ``/jobs/{job_id}``.
+    ``resume_job_id`` may be supplied instead of ``source`` to resume the
+    chapter manifest from an earlier terminal audiobook job.
+    """
+    content_type = request.headers.get("content-type", "").lower()
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        upload = form.get("file")
+        if upload is not None and hasattr(upload, "read"):
+            return await _submit_audiobook_upload(upload, form)
+        payload = {str(k): v for k, v in dict(form).items() if k != "file"}
+    else:
+        try:
+            payload = await request.json()
+        except Exception as e:
+            raise HTTPException(400, f"invalid JSON body: {e}")
+    return await _submit_audiobook_payload(payload)
+
+
+@app.post("/audiobook/upload")
+async def api_audiobook_upload(request: Request):
+    """Explicit multipart alias for clients that prefer a separate upload route."""
+    return await api_audiobook(request)
 
 
 @app.post("/transcribe")
