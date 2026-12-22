@@ -16,8 +16,10 @@ Config (env — loaded by server.load_dotenv from /home/chuck/homelab/.env):
   MEDIA_PRICE_MPPIX_STEP_USD   $ per (step × megapixel)
   MEDIA_PRICE_MPPIX_FRAME_USD  $ per (frame × megapixel)
   MEDIA_PRICE_AUDIO_SEC_USD    $ per output audio second
-  MEDIA_MATRIX_CODER_IN_USD    primary-rate override (legacy name), $/input token
-  MEDIA_MATRIX_CODER_OUT_USD   primary-rate override (legacy name), $/output token
+  MEDIA_MATRIX_MAIN_IN_USD     primary-rate override (preferred), $/input token
+  MEDIA_MATRIX_MAIN_OUT_USD    primary-rate override (preferred), $/output token
+  MEDIA_MATRIX_CODER_IN_USD    legacy input-rate alias
+  MEDIA_MATRIX_CODER_OUT_USD   legacy output-rate alias
 """
 import json
 import os
@@ -50,8 +52,12 @@ PRICE_AUDIO_SEC = _env_f("MEDIA_PRICE_AUDIO_SEC_USD", 0.0005)
 # after the first real runs (energy-based) and report back to Thor.
 PRICE_TRANSCRIBE_SEC = _env_f("MEDIA_PRICE_TRANSCRIBE_SEC_USD", 3.1e-5)
 # Current matrix-main / nemochonk-95b-mxfp4 rates ($/token).
-CODER_IN = _env_f("MEDIA_MATRIX_CODER_IN_USD", 0.000003)
-CODER_OUT = _env_f("MEDIA_MATRIX_CODER_OUT_USD", 0.000015)
+# Prefer the current MAIN names; retain CODER as a compatibility alias for
+# older synced .env files. MAIN takes precedence when both are present.
+CODER_IN = _env_f("MEDIA_MATRIX_MAIN_IN_USD",
+                  _env_f("MEDIA_MATRIX_CODER_IN_USD", 0.000003))
+CODER_OUT = _env_f("MEDIA_MATRIX_MAIN_OUT_USD",
+                   _env_f("MEDIA_MATRIX_CODER_OUT_USD", 0.000015))
 
 JOB_DIR = Path("/home/chuck/data/comfyui/run/media_jobs")
 METRICS_DIR = JOB_DIR / "metrics"

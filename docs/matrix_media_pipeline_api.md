@@ -416,9 +416,11 @@ The pipeline attributes each job to its `user`/`client` and measures the work:
   storyboard priced at the live `matrix-main` / `nemochonk-95b-mxfp4`
   LiteLLM rate ($3/M in / $15/M out). Active env lines in
   `/home/chuck/homelab/.env`:
-  `MEDIA_MATRIX_CODER_IN_USD=0.000003` and
-  `MEDIA_MATRIX_CODER_OUT_USD=0.000015` (legacy names retained for
-  compatibility). Thor's cache rates are $0.30/M cache creation and
+  `MEDIA_MATRIX_MAIN_IN_USD=0.000003` and
+  `MEDIA_MATRIX_MAIN_OUT_USD=0.000015`. The legacy
+  `MEDIA_MATRIX_CODER_IN_USD` / `MEDIA_MATRIX_CODER_OUT_USD` aliases remain
+  supported; MAIN takes precedence if both are set. Thor's cache rates are
+  $0.30/M cache creation and
   $0.03/M cache read; media metering currently prices prompt/completion
   tokens only. Other env vars: `MEDIA_PRICE_*`.
   The `transcribe` LLM polish call is **not** metered in media $. It calls

@@ -195,7 +195,8 @@ See `docs/matrix_media_pipeline_api.md` for the full API.
 `$0.000053`/mpix_step, `$0.0000058`/mpix_frame, `$0.000031`/audio_s; storyboard at the
 live `matrix-main` / `nemochonk-95b-mxfp4` LiteLLM rate ($3/M in / $15/M out).
 Rates live in `/home/chuck/homelab/.env` (`MEDIA_PRICE_*`,
-`MEDIA_MATRIX_CODER_*_USD`; the latter names are retained for compatibility).
+`MEDIA_MATRIX_MAIN_*_USD`; the legacy `MEDIA_MATRIX_CODER_*_USD` aliases are
+also accepted, with MAIN taking precedence when both are set).
 
 **Identity:** every job POST accepts optional `user`/`client` fields (forwarded by the
 media-mcp server); omitted → `unknown`. Per-job durable detail (work units, tokens,

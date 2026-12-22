@@ -124,12 +124,13 @@ That is **$3/M input, $15/M output, $0.30/M cache creation, and $0.03/M cache
 read**. The active Matrix media lines are:
 
 ```dotenv
-MEDIA_MATRIX_CODER_IN_USD=0.000003
-MEDIA_MATRIX_CODER_OUT_USD=0.000015
+MEDIA_MATRIX_MAIN_IN_USD=0.000003
+MEDIA_MATRIX_MAIN_OUT_USD=0.000015
 ```
 
-The variable names are legacy names retained for compatibility; they now
-carry the primary NemoChonk rates. In the active `.env`, the old Qwen values are
+The pipeline prefers these current `MEDIA_MATRIX_MAIN_*` names and also accepts
+the legacy `MEDIA_MATRIX_CODER_*` aliases when the MAIN names are unset. If both
+are present, MAIN takes precedence. In the active `.env`, the old Qwen values are
 commented out as rollback rates.
 
 ### Matrix media verification (post-rebuild)
