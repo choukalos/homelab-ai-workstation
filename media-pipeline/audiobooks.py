@@ -1003,14 +1003,26 @@ def _ocr_pdf(path: Path, reader, work_dir: Path, pages: list[str]) -> list[str]:
             if len(images) > 20:
                 raise AudiobookError("PDF page contains too many images for OCR")
             if images:
-                for image_index, image in enumerate(images):
-                    image_path = scratch / f"page-{page_index + 1}-{image_index}.img"
-                    image_data = image.data
-                    if len(image_data) > MAX_EPUB_MEMBER_BYTES:
-                        raise AudiobookError("PDF OCR image exceeds the size limit")
-                    image_path.write_bytes(image_data)
-                    add_ocr(page_index, _ocr_image(image_path))
-                continue
+                # Decode every image before OCR so a single unsupported image
+                # can fall back to rendering the whole page without duplicating
+                # text from earlier images. Resource-limit errors remain fatal.
+                image_paths = []
+                try:
+                    for image_index, image in enumerate(images):
+                        image_path = scratch / f"page-{page_index + 1}-{image_index}.img"
+                        image_data = image.data
+                        if len(image_data) > MAX_EPUB_MEMBER_BYTES:
+                            raise AudiobookError("PDF OCR image exceeds the size limit")
+                        image_path.write_bytes(image_data)
+                        image_paths.append(image_path)
+                except AudiobookError:
+                    raise
+                except Exception:
+                    image_paths = []
+                if image_paths:
+                    for image_path in image_paths:
+                        add_ocr(page_index, _ocr_image(image_path))
+                    continue
             # Fallback for PDFs whose images pypdf cannot decode directly.
             pdftoppm = _tool("pdftoppm")
             if not pdftoppm:

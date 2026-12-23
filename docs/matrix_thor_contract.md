@@ -302,7 +302,7 @@ directly — use the LiteLLM aliases.
 | node-exporter :9100 | No (internal LAN only) | No auth on node-exporter |
 | dcgm-exporter :9400 | No (internal LAN only) | No auth on dcgm-exporter |
 | ComfyUI :8188 | No (internal LAN only) | `SECURITY_LEVEL=weak` — never expose publicly |
-| media-pipeline :8189 | No (internal LAN only) | Job API + `GET /jobs` (durable job listing, 2026-11-04) + `/metrics` + sync endpoints (`/info`, `/upload*`, `/dl_token`, `/dl/{token}`); never expose publicly — off-LAN pulls use signed `dl_token` URLs (see `docs/matrix_media_pipeline_api.md`) |
+| media-pipeline :8189 | No (internal LAN only) | Job API + `GET /jobs` + `/metrics` + sync endpoints (`/info`, `/upload*`, `/dl_token`, `/dl/{token}`); never expose the Matrix port directly — off-LAN upload uses the existing authenticated Thor `/media/pipeline/upload` relay and pulls use signed `dl_token` URLs (see `docs/matrix_media_pipeline_api.md` and `docs/thor_audiobook_handoff.md`) |
 
 > **Agent-job key pass-through (2026-11-27):** Matrix *agent* work (pi sessions +
 > pi-long-task worker subagents) bills to the **caller's LiteLLM virtual key**, passed
@@ -350,6 +350,8 @@ reachable on the homelab LAN. No ports are exposed to the internet.
 | `docs/matrix_optimization_profiles.md` | vLLM arg rationale and VRAM budgets |
 | `docs/matrix_images_mode.md` | ComfyUI operational details (runs alongside vLLM; see also `docs/matrix_comfyui_media_api.md`) |
 | `docs/matrix_media_pipeline_api.md` | Media-pipeline :8189 API contract + metering |
+| `docs/audiobook_pipeline.md` | Matrix `/audiobook` ingestion, XTTS, resume, and M4B contract |
+| `docs/thor_audiobook_handoff.md` | Thor laptop → MCP → Matrix → returned-M4B integration handoff |
 | `docs/matrix_monitoring_health.md` | Health endpoints and metrics |
 | `docs/matrix_model_manager.md` | Model manager CLI (operator tool, not Thor-facing) |
 | `docs/matrix_key_passthrough.md` | Agent-job key pass-through contract (caller-key launch via `scripts/run-with-key.sh`; T1 transport + T4 verification) |
@@ -370,3 +372,4 @@ reachable on the homelab LAN. No ports are exposed to the internet.
 | 1.6 | 2026-11-27 | Agent-job key pass-through contract: caller-launched pi sessions on Matrix carry the caller's LiteLLM virtual key (`scripts/run-with-key.sh` → `LITELLM_API_KEY` env → coordinator extension + worker `models.json` interpolation); step-2 cutover removes chuck's hard-copied key to force pass-through. **No endpoint auth change** — media-pipeline makes no LLM calls; LiteLLM proxy stays the sole auth boundary. Contract: `docs/matrix_key_passthrough.md` |
 | 1.7 | 2026-11-28 | **T1 transport LIVE** (T4-verified end-to-end): dedicated restricted ed25519 keypair on Thor (ssh alias `matrix-agent`, `from="192.168.4.54"`, command-restricted to `scripts/run-with-key.sh`, no shell); 2-line stdin envelope (caller key + pi args JSON); wrapper stdin patch + T4 fixes live (PATH export for the forced-command context; `LITELLM_BASE_URL` pinned to LAN proxy `http://192.168.4.54:4000` — public route is Caddy-gated to family keys); step-2 cutover done 2026-11-28; launch via Thor `scripts/matrix-agent-launch.sh`. **No endpoint auth change** — LiteLLM proxy stays the sole auth boundary. Live wrapper sha256 `684cc3fe…` (verified over the transport) |
 | 1.8 | 2026-12-21 | Basalt NemoChonk promoted to `main`: port 8000 now requires `BASALT_API_KEY` for the daily; `matrix-main` / `matrix-main-fast` are current aliases, `daily` is the qwen38 vLLM rollback, and legacy alias auth needs Thor-side cleanup |
+| 1.9 | 2026-12-23 | Documentation-only audiobook handoff correction: target flow is laptop upload → Thor MCP → Matrix `/audiobook` → M4B returned to the laptop. No endpoint, authentication, deployment, or NAS change; see `docs/thor_audiobook_handoff.md` |

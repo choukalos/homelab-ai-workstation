@@ -1,5 +1,31 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Audiobook OCR runtime and fallback (not deployed)
+
+Added Tesseract with English data and Poppler utilities (`pdftotext` and
+`pdftoppm`) to the `media-pipeline` Dockerfile, plus Pillow for `pypdf` embedded
+image decoding. `_ocr_pdf()` now decodes all `pypdf` images before OCR and falls
+back to rendering the page with `pdftoppm` if decoding fails, without duplicating
+partial OCR text. Added a regression test for that fallback.
+
+Verification: the test image built successfully; Tesseract 5.5.0, English data,
+Poppler 25.03.0, and Pillow were present. A synthetic scanned PDF passed through
+Matrix `_extract_pdf()` with the expected OCR text. Focused audiobook suites:
+**69 tests plus 18 subtests passed**. The live `media_pipeline` container was not
+rebuilt/restarted, and no real-book processing, deployment, push, or NAS change
+was performed.
+
+## 2026-12-23 — Audiobook documentation architecture correction (no code/deploy)
+
+Updated `media_enhancement_todo.md`, `docs/audiobook_pipeline.md`, and
+`docs/thor_audiobook_handoff.md` to the intended flow: laptop upload → Thor MCP
+→ Matrix `/audiobook` rendering → M4B returned to the laptop. The earlier
+laptop-local worker/bridge design is superseded; `docs/audiobook_laptop_scaffold.md`
+is now a historical note only. A read-only 2026-12-23 Thor tool-list check found
+no audiobook-named tools and an unresolved `mcp_audiobooks` entry with `status:
+internal`; this is recorded as a verification item, not a working integration.
+No implementation, deployment, real-book render, or NAS change is included.
+
 ## 2026-12-22 — Audiobook hardening follow-up (not deployed)
 
 Completed the second independent-review hardening cycle. JSON and multipart
@@ -25,7 +51,8 @@ failed QC leaves no complete preview. The scaffold has no built-in model and
 does not deploy a Thor bridge or a real Dylan laptop voice provider. Synthetic
 WAV renderer tests cover preview creation, catalog metadata, manifest round trips,
 QC failures, HTTP behavior, and laptop/Matrix isolation. See
-`docs/audiobook_laptop_scaffold.md` for configuration and deployment remainder.
+`docs/audiobook_laptop_scaffold.md` for the superseded historical note; this
+entry is retained as history, not as the current deployment plan.
 
 ## 2026-12-22 — Book-to-audiobook flow
 

@@ -13,7 +13,9 @@
 > `docs/matrix_validation_log.md` (2026-09-06 run — metering verification + calibration),
 > `media-mcp-client/` (pointer to the `mcp_media` MCP server — `mcp/servers/media` in the homelab-ai-harness repo).
 > **Audiobook:** see [Book-to-audiobook pipeline](audiobook_pipeline.md) for ingestion,
-> resume, M4B, OCR, and the XTTS narration-style boundary.
+> resume, M4B, OCR, and the XTTS narration-style boundary. The current
+> laptop → Thor → Matrix → returned-M4B integration handoff is
+> [`docs/thor_audiobook_handoff.md`](thor_audiobook_handoff.md).
 
 The **media-pipeline** service (container `media_pipeline`, image
 `media-pipeline:latest`) is a thin FastAPI orchestrator on the GPU host with no
@@ -165,7 +167,9 @@ Notes:
   API examples, and the important limitation that XTTS-v2 has no native
   style-prompt API (requested style text is preserved in manifest metadata with
   `applied: false`, while the current worker narrates source text and passes no
-  style argument).
+  style argument). Thor's integration contract is in
+  [`thor_audiobook_handoff.md`](thor_audiobook_handoff.md); sending real book
+  text to Matrix requires Chuck's separate approval.
 - **Voice library** (2026-09-25): manifest at
   `<basedir>/models/tts/voices/manifest.json` (auto-seeded on first boot with
   the protected `trailer` + `default` entries). `POST /voices` QC's the
