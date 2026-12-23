@@ -1,7 +1,7 @@
 # TODO
 
 Consolidated open work across the homelab repo. Sources are listed per item.
-Last consolidated: 2026-11-29 (add-card plan closed — all phases done, QNF experiment
+Last consolidated: 2026-12-23 (add-card plan closed — all phases done, QNF experiment
 closed 2026-11-29 with the bumped 27B kept as daily; **2026-12-21: Basalt NemoChonk promoted to the daily (`main` mode)**; Phase 6/7 media QoL + Films
 B1–B5 + copywriter + key pass-through + M1–M5 all closed; P0 creative store,
 missing-media-tooling T1–T4, and the R10 media-skills gap all closed 2026-11-29;

@@ -1,9 +1,12 @@
 # Benchmark redesign — working doc
 
-> Created: 2026-12-19 (discussion between Chuck + pi). Status: **PLANNING** —
-> design agreed in discussion, task suite not yet authored. This file is the
-> running record; update it as decisions land. Design reference for the current
-> harness: `docs/matrix_benchmark_plan.md` (that doc stays valid for the
+> Created: 2026-12-19 (discussion between Chuck + pi). Status: **ACTIVE** —
+> the 12-task suite, deterministic graders, collector, batch judge scorer, and
+> unified `benchmark.sh` wrapper are implemented; open items below remain for
+> reference-model anchoring, quick-tier thresholds, and later engine validation.
+> Last documentation audit: 2026-12-23. This file is the running record; update
+> it as decisions land. Design reference for the current harness:
+> `docs/matrix_benchmark_plan.md` (that doc stays valid for the
 > perf/latency/stress categories this replaces nothing of).
 
 ## Problem
