@@ -1,5 +1,20 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Audiobook interrupted-chapter resume regression (test-only)
+
+Added `test_flow_resumes_only_missing_chapters_after_mid_book_failure` to
+`media-pipeline/test_audiobook_flow.py`, using a synthetic three-chapter EPUB
+and mocked TTS/ffmpeg/ffprobe. The test fails chapter 2 once, resumes the
+original job, and verifies chapter 1 reuse, chapter 2 regeneration, chapter 3
+single narration, `resumed_chapters: 1`, and three final M4B markers.
+
+Verification: focused test **1 passed**; audiobook suites **70 passed plus 18
+subtests**; `py_compile` and `git diff --check` passed. This is test coverage,
+not a runtime fix or deployment. **Matrix follow-up item:** run the new
+regression test in the Matrix media-pipeline environment and record a live
+synthetic three-chapter interruption/resume result. This is independent of
+Thor and does not authorize real-book processing.
+
 ## 2026-12-23 — Audiobook OCR runtime and fallback (deployed 2026-12-23)
 
 Added Tesseract with English data and Poppler utilities (`pdftotext` and

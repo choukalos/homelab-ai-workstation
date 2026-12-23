@@ -16,19 +16,30 @@ sys.path.insert(0, str(Path(__file__).parent))
 import server
 
 
-def make_epub(path: Path, second=True):
+def make_epub(path: Path, second=True, third=False):
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("META-INF/container.xml", """<container><rootfiles>
           <rootfile full-path="OPS/content.opf"/></rootfiles></container>""")
+        items = [
+            '<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>',
+            '<item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>',
+        ]
+        spine = ['<itemref idref="a"/>']
+        if second:
+            spine.append('<itemref idref="b"/>')
+        if third:
+            items.append('<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>')
+            spine.append('<itemref idref="c"/>')
         z.writestr("OPS/content.opf", """<package><metadata>
           <title>Flow Book</title><creator>Tester</creator><language>en</language>
           </metadata><manifest>
-          <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>
-          <item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>
-          </manifest><spine><itemref idref="a"/>%s</spine></package>""" %
-                     ('<itemref idref="b"/>' if second else ""))
+          %s
+          </manifest><spine>%s</spine></package>""" % (
+                     "\n".join(items), "\n".join(spine)))
         z.writestr("OPS/a.xhtml", "<html><body><h1>One</h1><p>First synthetic chapter.</p></body></html>")
         z.writestr("OPS/b.xhtml", "<html><body><h1>Two</h1><p>Second synthetic chapter.</p></body></html>")
+        if third:
+            z.writestr("OPS/c.xhtml", "<html><body><h1>Three</h1><p>Third synthetic chapter.</p></body></html>")
 
 
 @pytest.fixture
@@ -135,6 +146,56 @@ def test_flow_builds_chaptered_m4b_and_resumes(dirs):
         assert Path(second["audiobook"]).is_file()
         concat = (jobs / new_id / "chapters.concat.txt").read_text()
         assert "/comfy/mnt/media_jobs/" in concat
+
+
+def test_flow_resumes_only_missing_chapters_after_mid_book_failure(dirs):
+    run, jobs, _ = dirs
+    source = jobs / "input-source.epub"
+    make_epub(source, third=True)
+    old_id, new_id = "oldbook12345", "newbook12345"
+    (jobs / old_id).mkdir()
+    (jobs / new_id).mkdir()
+    job_record(old_id)
+    job_record(new_id)
+    calls = []
+    attempts = []
+    failed = False
+
+    with install_fakes(run, calls):
+        real_worker = server.run_worker
+
+        def fail_second_chapter_once(_name, args, timeout=0):
+            nonlocal failed
+            text_path = host_path(args[args.index("--text-file") + 1], run)
+            text = text_path.read_text(encoding="utf-8")
+            attempts.append(text)
+            if "Second synthetic chapter." in text and not failed:
+                failed = True
+                raise RuntimeError("simulated chapter 2 failure")
+            return real_worker(_name, args, timeout=timeout)
+
+        with patch.object(server, "run_worker", side_effect=fail_second_chapter_once):
+            with pytest.raises(RuntimeError, match="chapter 2/3 failed"):
+                server.flow_audiobook(payload(source, retries=0), old_id)
+
+            old_manifest = json.loads((jobs / old_id / "manifest.json").read_text())
+            assert old_manifest["chapters"][0]["status"] == "done"
+            assert old_manifest["chapters"][1]["status"] == "error"
+            assert not (jobs / old_id / "audiobook.m4b").exists()
+            server.JOBS[old_id]["status"] = "error"
+
+            second = server.flow_audiobook(
+                {"resume_job_id": old_id, "retries": 0}, new_id)
+
+    assert failed
+    assert second["resumed_chapters"] == 1
+    assert second["chapter_markers"] == 3
+    assert len(calls) == 3
+    assert len(attempts) == 4
+    assert sum("First synthetic chapter." in text for text in attempts) == 1
+    assert sum("Second synthetic chapter." in text for text in attempts) == 2
+    assert sum("Third synthetic chapter." in text for text in attempts) == 1
+    assert Path(second["audiobook"]).is_file()
 
 
 def test_flow_rejects_native_style_without_a_provider_adapter(dirs):
