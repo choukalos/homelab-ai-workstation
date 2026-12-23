@@ -3,10 +3,20 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 import continuity as c
+
+
+def test_dockerfile_copies_continuity_runtime_modules():
+    dockerfile = Path(__file__).with_name("Dockerfile").read_text()
+    copy_line = next(line for line in dockerfile.splitlines()
+                     if line.startswith("COPY server.py "))
+    tokens = copy_line.split()
+    for module in ("continuity.py", "continuity_runner.py", "continuity_matrix.py"):
+        assert module in tokens
 
 
 def make_manifest():
