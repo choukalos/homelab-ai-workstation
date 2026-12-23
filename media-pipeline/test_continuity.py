@@ -47,6 +47,9 @@ def test_plan_composes_prompts_and_handoffs_without_mutating_input():
         assert window["shot"]["frames"] == 81
         assert window["shot"]["seed"] == 42
     assert "Previous ending: previous ending 1" in plan["windows"][1]["prompt"]
+    assert "authoritative frame-0 composition" in plan["windows"][0]["prompt"]
+    assert "Boundary rule: match the previous window's final pose" in plan["windows"][1]["prompt"]
+    assert "Boundary rule" not in plan["windows"][0]["prompt"]
 
     first, second, third = plan["windows"]
     assert first["handoff"]["conditioning"] == "i2v"
@@ -66,7 +69,11 @@ def test_plan_composes_prompts_and_handoffs_without_mutating_input():
 def test_explicit_later_start_is_not_a_last_frame_handoff():
     manifest = make_manifest(count=2, with_end=False)
     manifest["windows"][1]["start_keyframe"] = "explicit.png"
-    handoff = c.plan_manifest(manifest)["windows"][1]["handoff"]
+    planned = c.plan_manifest(manifest)
+    handoff = planned["windows"][1]["handoff"]
+    prompt = planned["windows"][1]["prompt"]
+    assert "use the explicitly supplied start image as the continuity boundary" in prompt
+    assert "match the previous window's final pose" not in prompt
     assert handoff["conditioning"] == "explicit-start-i2v"
     assert handoff["extract_frame"] is None
     assert handoff["expected_last_frame_index"] is None

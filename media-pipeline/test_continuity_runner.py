@@ -173,6 +173,22 @@ def test_missing_saved_artifact_invalidates_that_window_and_downstream():
     assert result["manifest"]["windows"][1]["status"] == "done"
 
 
+def test_prompt_contract_change_invalidates_saved_terminal_windows(monkeypatch):
+    first = FakeExecutor()
+    cr.ContinuityRunner(first, run_qc=False).execute(manifest())
+    saved = first.saved[-1]
+    monkeypatch.setattr(c, "PROMPT_VERSION", c.PROMPT_VERSION + 1)
+    executor = FakeExecutor()
+    executor.artifacts = set(first.artifacts)
+
+    result = cr.ContinuityRunner(executor, run_qc=False).execute(saved, resume=True)
+
+    assert result["resumed_windows"] == 0
+    assert [call for call in executor.calls if call[0] == "render"] == [
+        ("render", "w1-render"), ("render", "w2-render"),
+    ]
+
+
 def test_changed_earlier_window_invalidates_it_and_downstream_on_resume():
     first = FakeExecutor()
     cr.ContinuityRunner(first, run_qc=False).execute(manifest())

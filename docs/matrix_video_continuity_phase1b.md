@@ -1,9 +1,10 @@
 # Matrix fast-video continuity — Phase 1B orchestration
 
-- Status: **deployed to Matrix; QA PARTIAL — visual seam review not approved**
+- Status: **deployed baseline QA PARTIAL — visual seam review not approved; corrective prompt iteration is branch-only**
 - Date: 2026-12-23
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
 - Final deployed code: `856ce02`; live evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
+- Current branch-only change: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening; no corrective render or deployment yet
 - Scope: targeted Matrix rebuild and synthetic two-window Wan-fast QA only; Thor, real books, cloud TTS, and public publishing remain separate
 
 ## 1. Scope and honest boundary
@@ -143,11 +144,21 @@ explicit end keyframe is supplied. LTXV rejects that action rather than silently
 ignoring it. This is an existing-model approximation, not a latent join; visual
 review is required.
 
+Prompt contract v2 makes the supplied start image authoritative for frame 0 and
+adds an explicit boundary rule for later windows: match the previous final pose
+and motion, without a cut, jump, reset, scene re-establishment, or object pop.
+`previous_end` should describe the concrete final pose/position/direction, not
+just say "continue". These instructions are a mitigation, not a guarantee;
+the failed sample still requires a new render and human seam review. Prompt
+contract v2 is included in execution fingerprints, and the execution version is
+now 2, so old terminal windows are not silently reused after this change.
+
 ## 5. Resume and QC state
 
 - Window `done` requires a nonempty video artifact that still exists.
-- Execution fingerprints bind saved artifacts to the definitions that produced
-  them; missing/legacy signatures do not authorize terminal-artifact reuse.
+- Execution fingerprints bind saved artifacts to the definitions and prompt
+  contract version that produced them; missing/legacy signatures do not
+  authorize terminal-artifact reuse.
 - A missing artifact invalidates that window and every downstream consumer.
 - A non-done predecessor invalidates stale done descendants.
 - Assembly rerun clears old QC results, even if an output pathname is reused.
@@ -185,8 +196,11 @@ resume reuse of windows/assembly/QC, transient retry, permanent failure stopping
 later windows, missing-artifact invalidation, exact seam extraction, polish
 rejection, probe mismatch, inline child execution without enqueue, path
 confinement, API submission/resume validation, durable-ledger resume, symlink
-rejection, request caps, and the ffmpeg frame-range filter. The final suite is
-**174 tests plus 18 subtests**, with **44 focused continuity tests** passing.
+rejection, request caps, the ffmpeg frame-range filter, and prompt-contract
+invalidation. The branch-only prompt iteration passes **175 tests plus 18
+subtests**, with **45 focused continuity tests** passing. The deployed baseline
+remains the 174-test/44-focused-test version until this change is approved for
+deployment.
 
 The approved live QA report is
 [`matrix_video_continuity_qa_2026-12-23.md`](matrix_video_continuity_qa_2026-12-23.md).
