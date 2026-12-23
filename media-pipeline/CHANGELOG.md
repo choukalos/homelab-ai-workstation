@@ -1,13 +1,17 @@
 # media-pipeline CHANGELOG
 
-## 2026-12-23 — Continuity prompt contract v3 (branch-only)
+## 2026-12-23 — Continuity prompt contract v3 (deployed)
 
 Resolved a prompt-contract conflict for later windows with an explicit start
 keyframe: the explicit start is now the continuity boundary instead of also
 requesting the previous window's final pose. The last-frame-handoff prompt rule
 is unchanged. Bumped `PROMPT_VERSION` to 3 so execution fingerprints invalidate
 artifacts produced under the conflicting v2 rules. Added a focused regression.
-No Matrix deployment or corrective GPU render was performed.
+Deployed to Matrix at 23:00 UTC on 2026-12-23 from the merged mainline.
+Container/source hashes matched and the running container reported
+`PROMPT_VERSION=3`. Verification: **175 media-pipeline tests plus 18 subtests
+passed**, including **45 focused continuity tests**. No corrective GPU render
+was performed; visual QA remains PARTIAL.
 
 ## 2026-12-23 — Continuity prompt contract v2 (branch-only)
 
@@ -172,9 +176,10 @@ intended flow: laptop upload → Thor MCP → Matrix `/audiobook` rendering → 
 returned to the laptop. The separate `docs/thor_audiobook_handoff.md` was later
 removed because Thor-side integration is maintained separately. The earlier
 laptop-local worker/bridge design is superseded; `docs/audiobook_laptop_scaffold.md`
-is now a historical note only. A read-only 2026-12-23 Thor tool-list check found
-no audiobook-named tools and an unresolved `mcp_audiobooks` entry with `status:
-internal`; this is recorded as a verification item, not a working integration.
+is now a historical note only. A historical earlier read-only 2026-12-23 Thor
+tool-list check found no audiobook-named tools and an unresolved `mcp_audiobooks`
+entry with `status: internal`; this is recorded as a historical verification
+item, not a working integration or the current gateway state.
 No implementation, deployment, real-book render, or NAS change is included.
 
 ## 2026-12-22 — Audiobook hardening follow-up (not deployed)

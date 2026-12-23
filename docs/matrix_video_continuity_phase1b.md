@@ -1,10 +1,10 @@
 # Matrix fast-video continuity — Phase 1B orchestration
 
-- Status: **deployed baseline QA PARTIAL — visual seam review not approved; corrective prompt iteration is branch-only**
+- Status: **prompt contract v3 deployed; QA PARTIAL — visual seam review not approved; corrective render pending**
 - Date: 2026-12-23
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
-- Final deployed code: `856ce02`; live evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
-- Current branch-only change: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening; no corrective render or deployment yet
+- Final deployed code: merged mainline with prompt contract v3, deployed 2026-12-23 23:00 UTC; live baseline evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
+- Current deployment: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening are deployed; no corrective render has been submitted
 - Scope: targeted Matrix rebuild and synthetic two-window Wan-fast QA only; Thor, real books, cloud TTS, and public publishing remain separate
 
 ## 1. Scope and honest boundary
@@ -197,10 +197,11 @@ later windows, missing-artifact invalidation, exact seam extraction, polish
 rejection, probe mismatch, inline child execution without enqueue, path
 confinement, API submission/resume validation, durable-ledger resume, symlink
 rejection, request caps, the ffmpeg frame-range filter, and prompt-contract
-invalidation. The branch-only prompt iteration passes **175 tests plus 18
-subtests**, with **45 focused continuity tests** passing. The deployed baseline
-remains the 174-test/44-focused-test version until this change is approved for
-deployment.
+invalidation. The merged prompt-contract v3 iteration passes **175 tests plus 18
+subtests**, with **45 focused continuity tests** passing. It was deployed to
+Matrix at 23:00 UTC on 2026-12-23; container hashes and `PROMPT_VERSION=3`
+were verified. The earlier live QA report remains the 174-test/44-focused-test
+baseline, and no corrective GPU render has been submitted.
 
 The approved live QA report is
 [`matrix_video_continuity_qa_2026-12-23.md`](matrix_video_continuity_qa_2026-12-23.md).

@@ -10,9 +10,14 @@ PARTIAL, not a visual-quality pass.
 
 ## Deployment and code under review
 
-- Task branch: `task/fast-video-continuity-1a`.
+- Historical task branch: `task/fast-video-continuity-1a` (now merged into `main` and deleted).
 - Final code commit deployed before this documentation commit: `856ce02`
   (`video: preserve legacy assemble source trims`).
+- Follow-up: merged mainline `933ac3c` subsequently deployed prompt contract
+  v3 at 23:00 UTC on 2026-12-23. The running container reported
+  `PROMPT_VERSION=3`; the merged suite passed **175 tests plus 18 subtests**.
+  This report remains the earlier 174-test live baseline; no corrective GPU
+  render was submitted and visual QA remains PARTIAL.
 - Earlier commits include `ad48826` (bounded bodies), `49e3df3` (durable resume
   validation), `edbae4e` (orchestration), and the Phase 1A planner commits.
 - `model-manager rebuild media-pipeline` recreated only `media_pipeline`; no

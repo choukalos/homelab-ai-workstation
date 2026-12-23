@@ -1,9 +1,9 @@
 # Media enhancement research and phased plan
 
-**Status:** Matrix audiobook flow and OCR runtime/fallback are implemented and synthetically verified; Matrix continuity orchestration is deployed with technical QA passing but visual QA **PARTIAL** after a real seam discontinuity; corrective continuity prompt contract v3 is branch-only; Chuck reports the Thor-side audiobook implementation is complete, while the live gateway still lacks audiobook/continuity wrappers and needs reconciliation/rebuild for the combined test; audio-pipeline testing is deferred until that combined Thor pilot; real-book and laptop round-trip validation remain pending
+**Status:** Matrix audiobook flow and OCR runtime/fallback are implemented and synthetically verified; Matrix continuity orchestration and prompt contract v3 are deployed, with technical QA passing but visual QA **PARTIAL** after a real seam discontinuity; the live Thor gateway exposes owner-scoped `media_audiobook`/`media_audiobook_upload` (46 `mcp_media` tools with required authorization), while a continuity wrapper remains absent; audio-pipeline testing is deferred until the combined Thor pilot; real-book and laptop round-trip validation remain pending
 **Updated:** 2026-12-23
-**Branch:** `task/media-enhancement-combined` for this documentation cleanup; `task/fast-video-continuity-1a` at `ea3eb50` for prompt contract v3; `media_enhancement_todo.md` remains untracked and unrelated dirty files are preserved
-**Authority:** Matrix OCR and the targeted synthetic continuity baseline were approved on 2026-12-23; Chuck authorized media MCP/skills-runner rebuilds if needed for Thor preparation, but audio testing is deferred. Additional corrective GPU renders, deployment of prompt v3, real-book processing, model changes, cloud TTS, and NAS permission changes still require separate approval
+**Branch:** `main` (merged at `933ac3c`; prompt v3 deployed 2026-12-23 23:00 UTC); harness `main` is clean at `4178da1`; `media_enhancement_todo.md` is tracked on main
+**Authority:** Matrix OCR, the targeted synthetic continuity baseline, and the requested mainline media-pipeline deployment were approved on 2026-12-23. Additional corrective GPU renders, real-book processing, model changes, cloud TTS, and NAS permission changes still require separate approval; audio testing is deferred until the combined Thor pilot
 
 ## Plain-language audiobook experience (for the son)
 
@@ -25,7 +25,7 @@ This document covers two related but separate requests:
 
 Explicitly out of scope until separately approved:
 
-- Additional corrective GPU renders, deployment of continuity prompt contract v3, and Phase 1C scaling remain separately approval-gated; installing models or adding a new inference backend is not part of the current plan.
+- Additional corrective GPU renders and Phase 1C scaling remain separately approval-gated; prompt contract v3 is deployed, but visual approval is still pending. Installing models or adding a new inference backend is not part of the current plan.
 - Adding H3, Tela, ComfyUI H3 nodes, or a new video inference backend as part of this task.
 - Giving AI write access to source media folders, or changing NAS mounts/output permissions.
 - Changing the existing Thor/Matrix trust boundary, exposing Matrix port 8189 publicly, or giving the laptop direct access to Matrix.
@@ -50,8 +50,8 @@ Explicitly out of scope until separately approved:
 
 ### Remaining validation work
 
-- Live Thor `/mcp-rest/tools/list` was checked read-only on 2026-12-23: all 17 listed server outcomes were `ok`; `mcp_media` exposed 44 tools, including the generic media/job/file tools, but no audiobook-named or continuity wrapper. Chuck reports that the Thor-side audiobook implementation is already complete; do not recreate it from the removed Matrix handoff. Reconcile that source with the live gateway and rebuild only the affected media MCP/skills-runner components if needed.
-- If a wrapper is genuinely absent after that reconciliation, add only the missing thin Thor audiobook integration, plus a `media-audiobook` skill if needed. Do not build a laptop-local bridge or provider. Audio submission/render testing is deferred until the combined audiobook + fast-video pilot.
+- Live Thor `/mcp-rest/tools/list` was checked read-only on 2026-12-23 with both required caller/media authorization headers: all 17 server outcomes were `ok`; `mcp_media` exposed 46 tools, including `media_audiobook` and `media_audiobook_upload`. No continuity wrapper is listed. The earlier generic-only check was insufficient for audiobook schema discovery. The final harness source is newer than the running MCP containers, so a targeted Thor rebuild remains a host-access step.
+- The owner-scoped audiobook wrapper is present; do not recreate it. If a continuity wrapper is genuinely absent after reconciliation, add only the missing thin Thor continuity integration. Do not build a laptop-local bridge or provider. Audio submission/render testing is deferred until the combined audiobook + fast-video pilot.
 - Validate the Matrix MOBI, single-file EPUB, per-book-folder EPUB, text-PDF, and scanned-PDF/OCR paths with authorized samples. Stage fixtures through the existing upload path because the running container does not mount `/home/chuck/workspace`.
 - [x] Run short synthetic Matrix XTTS/M4B smoke jobs through JSON and multipart upload, verify AAC audio, duration, and chapter markers, and verify one-chapter resume (`ba1e326e68cf`, `resumed_chapters: 1`). These are not real-book or multi-chapter tests.
 - [x] Implement and deploy the Matrix OCR runtime dependencies and `pypdf` decode fallback; the live container passed synthetic scanned-PDF OCR with Tesseract, Poppler, and Pillow.
@@ -82,7 +82,7 @@ The Thor contract should expose four distinct concepts: `voice_id`, `requested_s
 - **Thor** hosts LiteLLM, MCP servers, and the `mcp_media` application boundary. It is the integration layer between the laptop client and Matrix, not the audiobook renderer.
 - The authoritative `mcp_media` implementation is in `homelab-ai-harness` under `mcp/servers/media`; the local `media-mcp-client` snapshot is not the authoritative implementation.
 - Existing `mcp_filesystem_readonly` provides list/search/read tools under configured allowed roots; its current roots do **not** include `store/Books`. NAS access remains deferred and would need a separate, explicitly approved read-only design if later requested.
-- Existing `mcp_media` provides voice listing/registration, job recovery, and file staging/fetch/pull tools. The latest 2026-12-23 live check confirmed those generic tools but no audiobook-named or continuity wrapper. Chuck's Thor-side audiobook implementation is the source of truth to reconcile; the earlier separate `mcp_audiobooks` internal entry was absent from that response, so re-check rather than assuming it is still present.
+- Existing `mcp_media` provides generic media/job/file tools plus owner-scoped `media_audiobook` and `media_audiobook_upload` tools. The live 2026-12-23 check with both required authorization headers confirmed 46 tools; generic media must not expose audiobook jobs or artifacts. No continuity wrapper is listed, and the earlier separate `mcp_audiobooks` internal entry is not present in this response.
 - Thor MCP chat is the confirmed son-facing client pattern. The laptop uploads through the existing Thor chat/staging path or authenticated Thor upload relay and downloads through Thor; it does not run conversion or call Matrix directly.
 - The media API is intentionally **LAN-only and unauthenticated by design**. Matrix port 8189 must not be exposed publicly or accessed directly by the laptop. Off-LAN clients use the Thor MCP gateway, the existing authenticated Thor upload relay, and the existing signed-download path; no new public endpoint is proposed.
 
@@ -216,7 +216,7 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 
 **Owner:** Matrix / media-pipeline
 
-**Status:** completed for the planner and deployed technical baseline; corrective prompt contract v3 is branch-only and visual QA remains partial.
+**Status:** completed for the planner and deployed technical baseline; prompt contract v3 is deployed and visual QA remains partial.
 
 - Reconcile the current Matrix deployment and ledger; record the existing independent-shot and `/polish` baselines. Determine whether historical fast-shot LTXV model labels are stale records or a deployed metering regression before using them for spend or quality comparisons.
 - Define a versioned continuity manifest containing scene identity/reference assets; window index, duration, fps, and dimensions; the full subject description; previous-end → action → steady-hold brief; early object setup; start/end keyframe references; overlap/bridge settings; model/seed/polish settings; and per-window job IDs/status.
@@ -231,7 +231,7 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 
 **Depends on:** Phase 1A.
 
-**Status:** baseline two-window render deployed; visual QA failed the seam review. Prompt contract v3 is ready for review but has not been deployed or rendered.
+**Status:** baseline two-window render deployed; visual QA failed the seam review. Prompt contract v3 is deployed but has not been rendered; a corrective render remains approval-gated.
 
 - Render a simple last-frame-chaining baseline with `wan14b_fast`, then a continuity-prompt/reference-aware variant. Use fast FLF2V where the selected graph supports it; evaluate overlap/bridge using only existing ffmpeg/ComfyUI primitives.
 - Apply `/polish` deliberately and record whether it is per-window or final, including its fps change. Compare simple chaining against the continuity variant, and compare LTXV versus Wan fast on the same sample where their conditioning models permit.
@@ -374,8 +374,9 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 
 - [x] The existing baseline uses Wan/LTXV and does not wire H3, Tela, AnyFlow, or SageAttention into shipped graphs.
 - [x] Independent-shot fast-Wan and separate `/polish` QA evidence exists; this is not continuity validation.
-- [ ] Actual Thor MCP smoke calls and continuity/audiobook wrapper exposure are verified, rather than inferred from schemas or the harness git merge.
-- [x] The baseline continuity manifest, prompt templates, frame handoff, and window-level resume are implemented and tested on Matrix; prompt contract v3 is branch-only.
+- [x] Live Thor gateway schema discovery verifies the owner-scoped audiobook tools with the required authorization headers; this is not an audiobook render smoke test.
+- [ ] Actual Thor MCP audiobook smoke calls and continuity wrapper exposure/execution remain unverified.
+- [x] The baseline continuity manifest, prompt templates, frame handoff, and window-level resume are implemented and tested on Matrix; prompt contract v3 is deployed.
 - [ ] A longer shot is validated across multiple windows; the two-window/10.0625 s sample is technically assembled, but no 45-second continuity sample is claimed.
 - [ ] Previous-last-frame chaining is implemented; explicit-end-keyframe/FLF2V comparison remains pending an approved target end image.
 - [ ] Full subject, previous-end → action → steady-hold, and early-object-setup prompt rules are applied per window; prompt contract v3 still needs render review.
@@ -396,21 +397,21 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 - Video primary sources: [ComfyUI LTXV guide](https://docs.comfy.org/tutorials/video/ltxv) and [LTX-Video legacy repository](https://github.com/Lightricks/LTX-Video). General model capabilities are not proof that the current Matrix graph exposes them; the local `workflows.py`/`server.py` capability boundary above is authoritative for this plan.
 - Live Thor discovery: `GET http://192.168.4.54:4000/mcp-rest/tools/list` with the existing family key, read-only on 2026-12-23; no tool call or job submission was made.
 - Local evidence: `media-pipeline/CHANGELOG.md`, `media-pipeline/workflows.py`, `media-pipeline/server.py`, `docs/matrix_media_pipeline_api.md`, `docs/matrix_thor_contract.md`, `media-pipeline/workers/tts_worker.py`, read-only sample/mount inspection, and Thor MCP inspection of `mcp/servers/filesystem_readonly/server.py` and `mcp/servers/media/README.md`.
-- Audiobook implementation evidence: commit `bb3dc94`; `docs/audiobook_pipeline.md`; Chuck's separate Thor-side implementation; live read-only Matrix jobs `1068045917ed`, `466de4cccb26`, `ba1e326e68cf`, and `93d7c201292e` plus `ffprobe`/container-tool checks; `docs/audiobook_laptop_scaffold.md` is historical only. The obsolete Matrix handoff document was removed on `task/media-enhancement-combined`.
+- Audiobook implementation evidence: commit `bb3dc94`; `docs/audiobook_pipeline.md`; Chuck's separate Thor-side implementation; live read-only Matrix jobs `1068045917ed`, `466de4cccb26`, `ba1e326e68cf`, and `93d7c201292e` plus `ffprobe`/container-tool checks; `docs/audiobook_laptop_scaffold.md` is historical only. The obsolete Matrix handoff document was removed from main.
 - Video audit evidence: Matrix commit `8e02ec8`; harness `origin/main` `87a0bd0` (merge of `909cbe8`); the Matrix job ledger's five `spaceship-battle` fast-Wan shots, assembly/QC records, and separate `8882b4f476fc` → `39c72899e305` polish QA. The older `todo_media_fast_path.md` status is stale relative to those ledger records.
 
 ## 10. Current blockers and deferred questions
 
 ### Immediate continuity iteration
 
-- The deployed two-window sample passed technical checks but failed visual seam review with a pose/position discontinuity. The branch-only prompt contract v3 adds explicit frame-0 and previous-end boundary instructions, disambiguates explicit-start keyframes, and invalidates old reusable windows when the prompt contract changes. It has **not** been deployed or rendered; a corrective GPU render still needs explicit approval and human seam review.
+- The deployed two-window sample passed technical checks but failed visual seam review with a pose/position discontinuity. The deployed prompt contract v3 adds explicit frame-0 and previous-end boundary instructions, disambiguates explicit-start keyframes, and invalidates old reusable windows when the prompt contract changes. It has been deployed but not rendered; a corrective GPU render still needs explicit approval and human seam review.
 - Remaining video validation: compare prompt-v3 I2V with an explicit-end-keyframe/FLF2V variant where an approved target end image exists; evaluate a real overlap/bridge rather than hiding the join with a crossfade; compare final versus per-window `/polish`; compare LTXV and Wan-fast where conditioning supports it; then validate a longer approximately 45-second/nine-window sample only after the two-window joins pass.
 - Thor `chunk.js`/`resume.js` still need to execute the documented frame-chaining, end-keyframe, continuity, and polish behavior, with Fast-FLF2V documentation reconciled. Historical fast-shot ledger labels must be normalized from preserved `params.model` before spend/timing comparisons; do not rewrite history blindly.
 - A fresh independent QA/security review and dependency CVE scanning remain outstanding; the session self-review is not independent sign-off.
 
 ### Thor preparation for the deferred combined pilot
 
-- Chuck reports the Thor-side audiobook implementation is complete, and the obsolete Matrix handoff document has been removed on `task/media-enhancement-combined`. The live gateway was rechecked on 2026-12-23: all 17 server outcomes were `ok`, `mcp_media` reported 44 tools, and no audiobook-named or continuity wrapper was listed. Reconcile the Thor source with that live surface rather than assuming the implementation is deployed.
+- The Thor-side owner-scoped audiobook integration is live: with both required authorization headers, the 2026-12-23 gateway check reports 46 `mcp_media` tools, including `media_audiobook` and `media_audiobook_upload`; no continuity wrapper is listed. The final harness source is newer than the running MCP containers, so a targeted Thor rebuild remains a host-access step and is not claimed complete.
 - `mcp_media` and `skill-runner` are running, but the gateway's read-only `docker_ps` tool failed with a stale image reference. A targeted rebuild of only the affected media MCP/skills-runner components is authorized if needed; no whole-stack restart or Thor reboot is authorized by that permission. Live rebuild/verification remains to be performed with host access.
 - Prepare only thin client exposure for the existing Matrix contracts: audiobook upload/submission/result/retrieval and continuity submit/poll/resume, using existing job IDs, `non_blocking`, client tags, durable ledger recovery, and signed retrieval. Do not create a second queue, laptop worker, public Matrix endpoint, or new trust boundary.
 - **Audio-pipeline testing is deliberately on hold.** The later combined test should exercise audiobook narration/M4B retrieval together with the fast continuity path through Thor. Use synthetic fixtures until Chuck separately approves real-book processing; no audio job was submitted in this session.
