@@ -167,9 +167,10 @@ NAS change was performed.
 
 ## 2026-12-23 — Audiobook documentation architecture correction (no code/deploy)
 
-Updated `media_enhancement_todo.md`, `docs/audiobook_pipeline.md`, and
-`docs/thor_audiobook_handoff.md` to the intended flow: laptop upload → Thor MCP
-→ Matrix `/audiobook` rendering → M4B returned to the laptop. The earlier
+Updated `media_enhancement_todo.md` and `docs/audiobook_pipeline.md` to the
+intended flow: laptop upload → Thor MCP → Matrix `/audiobook` rendering → M4B
+returned to the laptop. The separate `docs/thor_audiobook_handoff.md` was later
+removed because Thor-side integration is maintained separately. The earlier
 laptop-local worker/bridge design is superseded; `docs/audiobook_laptop_scaffold.md`
 is now a historical note only. A read-only 2026-12-23 Thor tool-list check found
 no audiobook-named tools and an unresolved `mcp_audiobooks` entry with `status:

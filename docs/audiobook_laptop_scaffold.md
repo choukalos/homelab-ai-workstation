@@ -1,9 +1,10 @@
 # Laptop audiobook executor scaffold — superseded historical note
 
 **Status:** superseded; not deployed and not part of the current audiobook pilot.
-**Current architecture:** `docs/thor_audiobook_handoff.md` and
-`docs/audiobook_pipeline.md` describe **laptop upload → Thor MCP → Matrix
-`POST /audiobook` → M4B returned to the laptop**.
+**Current architecture:** `docs/audiobook_pipeline.md` and
+`docs/matrix_thor_contract.md` describe **laptop upload → Thor MCP → Matrix
+`POST /audiobook` → M4B returned to the laptop**. Thor-side integration is
+maintained separately.
 
 The earlier design in `media-pipeline/audiobook_laptop.py` proposed a
 loopback-only laptop worker with a local command renderer, provider/style
@@ -30,5 +31,5 @@ real laptop TTS preview.
   collections remain read-only.
 
 The scaffold code and its historical tests remain in the repository for reference
-only. See `docs/thor_audiobook_handoff.md` for the current integration and
-verification checklist.
+only. See `docs/audiobook_pipeline.md` and the separate Thor-side integration
+for the current contract and verification checklist.
