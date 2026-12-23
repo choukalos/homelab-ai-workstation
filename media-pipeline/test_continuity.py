@@ -167,6 +167,56 @@ def test_reconcile_invalidates_stale_downstream_done_windows():
         assert "is not done" in window["invalidation_reason"]
 
 
+def test_qc_plan_derives_raw_frame_and_montage_instructions():
+    manifest = make_manifest()
+    original = copy.deepcopy(manifest)
+    result = c.plan_qc(manifest)
+
+    assert manifest == original
+    qc = result["qc"]
+    assert len(qc["windows"]) == 3
+    assert len(qc["seams"]) == 2
+    for window in qc["windows"]:
+        assert window["extract_frame"] == {
+            "source": None, "positions": ["first", "middle", "last"],
+        }
+        assert window["qc_montage"]["n"] == 3
+        assert window["qc_montage"]["source"] is None
+    seam = qc["seams"][0]
+    assert seam["previous_last_frame"] == {"source": None, "frame": 80}
+    assert seam["current_first_generated_frame"] == {"source": None, "frame": 0}
+    assert seam["current_first_retained_frame"] == {"source": None, "frame": 1}
+    assert seam["trim_frames"] == 1
+    assert seam["previous_timeline_end_frame"] == 80
+    assert seam["current_timeline_start_frame"] == 81
+    assert qc["final"]["expected_frames"] == 241
+    assert qc["final"]["expected_duration_s"] == 15.0625
+
+
+def test_qc_plan_uses_sources_only_for_done_windows():
+    manifest = make_manifest(count=2)
+    manifest["windows"][0]["job_id"] = "job-a"
+    manifest["windows"][1]["job_id"] = "job-b"
+    reconciled = c.reconcile_manifest(manifest, {
+        "job-a": {"status": "done", "output": {"video": "/jobs/a.mp4"}},
+        "job-b": {"status": "done", "output": {"video": "/jobs/b.mp4"}},
+    })
+    qc = c.plan_qc(reconciled)["qc"]
+    assert qc["windows"][0]["extract_frame"]["source"] == "/jobs/a.mp4"
+    assert qc["windows"][1]["qc_montage"]["source"] == "/jobs/b.mp4"
+    assert qc["seams"][0]["previous_last_frame"] == {"source": "/jobs/a.mp4", "frame": 80}
+    assert qc["seams"][0]["current_first_retained_frame"] == {"source": "/jobs/b.mp4", "frame": 1}
+
+
+def test_qc_plan_handles_zero_overlap_without_changing_raw_indices():
+    qc = c.plan_qc(make_manifest(count=2, overlap_frames=0))["qc"]
+    seam = qc["seams"][0]
+    assert seam["current_first_generated_frame"]["frame"] == 0
+    assert seam["current_first_retained_frame"]["frame"] == 0
+    assert seam["trim_frames"] == 0
+    assert qc["final"]["expected_frames"] == 162
+
+
 def test_invalidate_from_resets_window_and_downstream_only():
     manifest = make_manifest()
     for window, job_id in zip(manifest["windows"], ("job-a", "job-b", "job-c")):

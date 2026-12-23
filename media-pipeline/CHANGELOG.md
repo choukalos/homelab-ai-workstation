@@ -1,5 +1,18 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Fast-video continuity Phase 1A QC planning (not deployed)
+
+Added `continuity.plan_qc()` for deterministic per-window and seam QC contracts.
+It derives existing `/extract_frame` and `/qc_montage` payloads, exact zero-based
+raw boundary indices, duplicate-trim metadata, timeline references, and review
+checklist data. Null sources explicitly wait for unfinished artifacts; no
+ffmpeg/ffprobe call, render, visual-QC claim, HTTP endpoint, Thor change, or
+deployment is included.
+
+Verification: **15 Phase 1A tests passed**; the full media-pipeline test suite
+passed **145 tests plus 18 subtests**. Deployment remains gated on the separate
+Thor audiobook-tooling readiness review.
+
 ## 2026-12-23 — Fast-video continuity Phase 1A planner (not deployed)
 
 Added `continuity.py`, a pure deterministic planner for versioned continuity

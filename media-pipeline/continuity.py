@@ -357,6 +357,72 @@ def plan_manifest(manifest: dict) -> dict:
     return result
 
 
+QC_REVIEW_CHECKS = (
+    "identity", "screen_direction", "motion_continuity", "object_pop", "cut_or_fade",
+)
+
+
+def plan_qc(manifest: dict) -> dict:
+    """Derive QC instructions using only the existing extraction/montage contracts.
+
+    Window videos are raw, zero-based frame sequences. For a later window,
+    ``current_first_generated_frame`` is local frame 0; duplicate removal leaves
+    local frame ``overlap_frames`` as the first retained frame. A null ``source``
+    means the corresponding window/final artifact is not done yet. No file is
+    read and no visual QC result is claimed by this planner.
+    """
+    result = plan_manifest(manifest)
+    frames = result["frames"]
+    overlap = result["overlap_frames"]
+    review_checks = list(QC_REVIEW_CHECKS)
+    qc_windows = []
+    for window in result["windows"]:
+        video = window.get("video") if window.get("status") == "done" else None
+        qc_windows.append({
+            "window_id": window["id"],
+            "expected_frames": window["output_frames"],
+            "expected_fps": result["fps"],
+            "extract_frame": {
+                "source": video,
+                "positions": ["first", "middle", "last"],
+            },
+            "qc_montage": {
+                "source": video, "n": 3, "label": True, "width": 480, "height": 270,
+            },
+        })
+    seams = []
+    for previous, window in zip(result["windows"], result["windows"][1:]):
+        previous_video = previous.get("video") if previous.get("status") == "done" else None
+        current_video = window.get("video") if window.get("status") == "done" else None
+        seams.append({
+            "previous_window_id": previous["id"],
+            "window_id": window["id"],
+            "previous_last_frame": {"source": previous_video, "frame": frames - 1},
+            "current_first_generated_frame": {"source": current_video, "frame": 0},
+            "current_first_retained_frame": {"source": current_video, "frame": overlap},
+            "trim_frames": overlap,
+            "previous_timeline_end_frame": previous["timeline"]["end_frame"],
+            "current_timeline_start_frame": window["timeline"]["start_frame"],
+            "review_checks": list(review_checks),
+        })
+    result["qc"] = {
+        "windows": qc_windows,
+        "seams": seams,
+        "final": {
+            "expected_frames": result["total_frames"],
+            "expected_duration_s": result["total_duration_s"],
+            "extract_frame": {
+                "source": None, "positions": ["first", "middle", "last"],
+            },
+            "qc_montage": {
+                "source": None, "n": 3, "label": True, "width": 480, "height": 270,
+            },
+            "review_checks": review_checks,
+        },
+    }
+    return result
+
+
 def reconcile_manifest(manifest: dict, jobs: dict) -> dict:
     """Apply job records to window state and return a freshly derived plan.
 

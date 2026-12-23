@@ -74,6 +74,7 @@ untrusted manifest/brief
 | `continuity.create_manifest(...)` | Brief fields plus window dictionaries | Internal Python only | `ContinuityError` for invalid input | new |
 | `continuity.validate_manifest(...)` | Manifest dict | Internal Python only | `ContinuityError`; no I/O | new |
 | `continuity.plan_manifest(...)` | Validated manifest | Internal Python only | `ContinuityError`; returns derived deep copy | new |
+| `continuity.plan_qc(...)` | Planned manifest | Internal Python only | `ContinuityError`; returns derived extraction/montage instructions | new |
 | `continuity.reconcile_manifest(...)` | Manifest plus job-record mapping | Internal Python only | Invalid records become explicit window errors; stale downstream done windows are invalidated | new |
 | `continuity.invalidate_from(...)` | Manifest plus 1-based window index/reason | Internal Python only | `ContinuityError` for bad index/reason | new |
 
@@ -91,6 +92,14 @@ place it in the approved job/source area and pass that path as the next window's
 `keyframe`. An `end_keyframe` uses the existing Wan FLF2V path. Neither path is
 a latent join or a guarantee of a seamless boundary.
 
+`plan_qc` adds per-window `/extract_frame` and `/qc_montage` instruction
+payloads, exact boundary-frame instructions, and final-review metadata. Window
+videos use zero-based raw frame indices: the previous boundary is local frame
+`frames - 1`; the later window's generated first frame is local frame `0`, and
+duplicate removal leaves local frame `overlap_frames` as its first retained
+frame. A null `source` means that artifact is not done and the future flow must
+wait. These are instructions only, not rendered seam or visual-QC results.
+
 ## 5. Data model
 
 The manifest uses `schema_version: 1` and contains:
@@ -104,8 +113,8 @@ The manifest uses `schema_version: 1` and contains:
   optional start/end keyframe references, optional `seed`, and resumable
   `status`/`job_id`/`video` fields.
 - Derived plan fields: composed `prompt`, `shot` settings, `timeline`, output
-  frame count/duration, and `handoff` instructions. These are derived data, not
-  a second source of truth.
+  frame count/duration, `handoff` instructions, and optional `qc` window/seam/
+  final instructions. These are derived data, not a second source of truth.
 
 There is no database migration and no existing manifest backfill. The first
 schema version is introduced with this branch; later incompatible changes require
