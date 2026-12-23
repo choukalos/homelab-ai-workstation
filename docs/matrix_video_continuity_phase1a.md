@@ -1,6 +1,6 @@
 # Matrix fast-video continuity — Phase 1A architecture (planner)
 
-- Status: historical planner contract — Phase 1B execution is documented separately; not deployed
+- Status: historical planner contract — Phase 1B execution was subsequently deployed; see its current QA status
 - Date: 2026-12-23
 - Spec: `media_enhancement_todo.md`, Phase 1A (local planning source)
 - Supersedes: none
@@ -28,7 +28,7 @@ Non-goals:
 - No GPU render, model change, new inference backend, H3/Tela/AnyFlow integration,
   latent-video conditioning, or claim of a seamless join.
 - No new HTTP endpoint, queue, service, Thor tool, or audiobook change.
-- No deployment until the separate Thor audiobook-tooling gate is satisfied.
+- At the planner stage, no deployment until the separate Thor audiobook-tooling gate is satisfied. The later Phase 1B targeted Matrix deployment is documented separately and does not approve Thor or real-book work.
 
 ## 2. Component diagram
 
@@ -137,7 +137,7 @@ a new schema version.
 
 ## 7. Constraints & trade-offs
 
-- This branch does not deploy or alter the running Matrix container.
+- At the Phase 1A planner stage, this branch did not deploy or alter the running Matrix container. Phase 1B's later targeted deployment is a separate decision recorded in `docs/matrix_video_continuity_phase1b.md`.
 - The planner does not prove visual quality; Phase 1B requires rendered seam/QC
   review and Chuck's approval before scaling.
 - No previous-video/latent conditioning is claimed. The handoff is explicit about
@@ -168,10 +168,12 @@ a new schema version.
 1. Commit and test this branch without merging or deploying.
 2. Review the manifest contract and deterministic tests with Chuck.
 3. Phase 1B execution code and mocked tests may be prepared on the task branch.
-   Separately approve the live two-window Wan-fast render only after the Thor
-   audiobook-tooling gate is in a good spot; then perform seam/QC review.
-4. Rollback is simply not merging this branch; no migration or live-state cleanup
-   is required. Any later deployment gets its own health/log watch and approval.
+   The original Thor-readiness condition for the live render was superseded for
+   this targeted synthetic Matrix QA by Chuck's explicit 2026-12-23 request; no
+   Thor deployment or real-book processing was approved by that request.
+4. The later Phase 1B targeted deployment received its own health/log watch and
+   approval. Rollback remains a targeted image/service operation; no database
+   migration is required. Current visual QA is PARTIAL, not approved.
 
 ## 10. Read-only baseline reconciliation (2026-12-23)
 

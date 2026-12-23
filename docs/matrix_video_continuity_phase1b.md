@@ -1,23 +1,26 @@
 # Matrix fast-video continuity — Phase 1B orchestration
 
-- Status: task-branch implementation with synthetic/mocked tests only; **not deployed**
+- Status: **deployed to Matrix; QA PARTIAL — visual seam review not approved**
 - Date: 2026-12-23
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
-- Live render gate: separate Thor audiobook-tooling readiness review and Chuck's explicit approval
+- Final deployed code: `856ce02`; live evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
+- Scope: targeted Matrix rebuild and synthetic two-window Wan-fast QA only; Thor, real books, cloud TTS, and public publishing remain separate
 
 ## 1. Scope and honest boundary
 
 Phase 1B implements the execution state machine and a Matrix adapter for the
-Phase 1A manifest. It does **not** start a GPU render, submit a continuity job,
-merge/push, rebuild/restart Matrix, deploy Thor, or perform a live seam review.
-The only verification in this change is deterministic unit testing with fake
-executors, temporary files, and mocked Matrix flow functions.
+Phase 1A manifest. The original branch verification was deterministic unit
+testing with fake executors, temporary files, and mocked Matrix flow functions.
+The subsequently approved targeted deployment added a real two-window Wan-fast
+sample using the existing `/shots`, `/extract_frame`, `/assemble`, `/qc_montage`,
+and `/montage_image` contracts. No previous-video or latent conditioning is
+added.
 
-The intended later live sample is two Wan-fast windows using the existing
-`/shots`, `/extract_frame`, `/assemble`, `/qc_montage`, and `/montage_image`
-contracts. No previous-video or latent conditioning is added. A successful
-technical probe is not a visual quality pass; seam review remains explicitly
-pending until a person inspects the rendered frames/montages.
+The live sample passed technical frame/duration checks and durable resume, but
+the inspected seam showed a visible pose/position discontinuity. Visual quality
+is therefore **not approved**; technical probing is not a visual quality pass.
+See `docs/matrix_video_continuity_qa_2026-12-23.md` for job IDs, commands, and
+the remaining verification limits.
 
 ## 2. Components and data flow
 
@@ -153,7 +156,9 @@ review is required.
 - Technical checks cover dimensions, fps, duration, and frame count when ffprobe
   supplies a count. A missing frame count is reported as unverified, not assumed.
 - `review_status` remains `pending_visual_review`; no identity, direction, motion,
-  object-pop, or cut/fade check is marked passed by code.
+  object-pop, or cut/fade check is marked passed by code. For the 2026-12-23
+  sample, the separate human review found a visible seam discontinuity and did
+  not approve visual continuity.
 - `polish.enabled=true` is rejected in this phase. Finishing/pass comparison is a
   later validation item; enabling it would change frame rate/duration and must not
   be silently ignored.
@@ -167,18 +172,25 @@ review is required.
   changed.
 - Child jobs have separate directories and ledger rows, but do not consume a
   second queue slot. Parent failure still leaves a durable manifest for resume.
-- Merging/pushing, container rebuild/restart, deployment, and live Phase 1B
-  rendering remain separately gated. The live gate also requires Chuck's explicit
-  approval; no approval is inferred from these tests.
+- Merging/pushing, the targeted container rebuild, and the synthetic two-window
+  render were explicitly requested and performed for this deployment. Additional
+  GPU renders, real-book processing, Thor/laptop changes, cloud providers, and
+  public publishing remain separately approval-gated; no approval is inferred
+  from the tests or from the technical render result.
 
-## 7. Verification and later live QA
+## 7. Verification and live QA
 
 Synthetic/mocked coverage includes: two-window handoff and frame-range math,
 resume reuse of windows/assembly/QC, transient retry, permanent failure stopping
 later windows, missing-artifact invalidation, exact seam extraction, polish
 rejection, probe mismatch, inline child execution without enqueue, path
-confinement, API submission/resume validation, and the ffmpeg frame-range filter.
+confinement, API submission/resume validation, durable-ledger resume, symlink
+rejection, request caps, and the ffmpeg frame-range filter. The final suite is
+**174 tests plus 18 subtests**, with **44 focused continuity tests** passing.
 
-Later approved live QA must perform the actual two-window Wan-fast render,
-`ffprobe` frame/duration checks, `/extract_frame`, `/qc_montage`, seam montage
-inspection, and any fix/rerun. Those live results are not claimed here.
+The approved live QA report is
+[`matrix_video_continuity_qa_2026-12-23.md`](matrix_video_continuity_qa_2026-12-23.md).
+It records the real render and `ffprobe` results, parent/child ledger checks,
+post-restart resume, negative retry behavior, legacy assembly regression, body
+caps, and the 10-minute health watch. **Overall QA is PARTIAL because visual seam
+review failed; no corrective GPU render was submitted without separate approval.**

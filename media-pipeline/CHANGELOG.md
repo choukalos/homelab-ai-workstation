@@ -1,5 +1,27 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Fast-video continuity targeted deployment and live QA (PARTIAL)
+
+Merged and pushed the continuity branch, then rebuilt only `media_pipeline`.
+The first image exposed a missing-module packaging defect (`ad48826`), fixed in
+`616a0fa` with all continuity modules copied and a regression test. Commit
+`6fc10f5` rejects symlinked resume job directories. Live legacy assembly QA
+then exposed and fixed a pre-existing `out + duration` trim edge case in
+`856ce02`; the repeated request returned 16 frames / 1.000 s.
+
+The approved synthetic two-window Wan-fast render (`62390679ba54`) produced
+81 frames per window and a 161-frame / 10.0625 s final at 832×480, 16 fps.
+Durable post-restart resume reused both windows and assembly, negative retry
+stopped later windows, both live 8 MiB body-cap checks returned 413 without
+creating jobs, and a 600-second health/log watch had zero issues. Final tests:
+**174 passed plus 18 subtests**, including **44 focused continuity tests**.
+
+**Visual QA is not approved:** the inspected seam montage showed a noticeable
+pose/position discontinuity. Overall QA is PARTIAL; no additional GPU render was
+submitted without separate approval. See
+`docs/matrix_video_continuity_qa_2026-12-23.md` for evidence and limitations.
+No Thor, real-book, cloud-TTS, public-publishing, or whole-stack change was made.
+
 ## 2026-12-23 — Continuity resume validation hardening
 
 Static/security review found that a saved manifest directory alone could be
