@@ -215,6 +215,27 @@ def validate_manifest(manifest: dict) -> dict:
     return result
 
 
+def reset_execution(manifest: dict) -> dict:
+    """Return a fresh execution plan without trusting supplied terminal state.
+
+    New HTTP submissions must not be able to reuse arbitrary ``done`` window or
+    assembly artifacts.  Durable resume is a separate operation keyed by a
+    continuity job ID; callers loading that saved manifest use ``plan_qc``/the
+    runner directly instead of resetting it here.
+    """
+    result = validate_manifest(manifest)
+    for window in result["windows"]:
+        window.update({
+            "status": "pending", "job_id": None, "video": None,
+            "error": None, "invalidation_reason": None,
+        })
+    result.pop("assembly", None)
+    result.pop("qc_results", None)
+    result.pop("qc", None)
+    result.pop("execution", None)
+    return result
+
+
 def create_manifest(*, scene_id: str, subject: str, windows: list, model: str | None = None,
                     reference_keyframe: str | None = None, width=None, height=None,
                     frames=None, fps=None, seed: int = 42, overlap_frames: int = 1,
@@ -321,10 +342,13 @@ def plan_manifest(manifest: dict) -> dict:
         previous_video = None
         if previous is not None and previous.get("status") == "done":
             previous_video = previous.get("video")
+        needs_previous_frame = previous is not None and not start_asset
         if end_asset:
             conditioning = "flf2v"
-        elif previous is not None:
+        elif needs_previous_frame:
             conditioning = "last-frame-i2v"
+        elif previous is not None:
+            conditioning = "explicit-start-i2v"
         else:
             conditioning = "i2v"
         window["handoff"] = {
@@ -332,10 +356,10 @@ def plan_manifest(manifest: dict) -> dict:
             "previous_video": previous_video,
             "start_keyframe": start_asset,
             "end_keyframe": end_asset,
-            "extract_frame": None if previous is None else {
+            "extract_frame": {
                 "source": previous_video, "frame": frames - 1,
-            },
-            "expected_last_frame_index": frames - 1 if previous is not None else None,
+            } if needs_previous_frame else None,
+            "expected_last_frame_index": frames - 1 if needs_previous_frame else None,
             "conditioning": conditioning,
         }
         window["shot"] = {

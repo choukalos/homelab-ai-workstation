@@ -1,5 +1,21 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Fast-video continuity Phase 1B orchestration (synthetic/mocked only)
+
+Added `continuity_runner.py` for sequential, resumable window/assembly/QC execution
+and `continuity_matrix.py` for inline reuse of existing Matrix flows without
+child-queue deadlock. Added the `/continuity` parent-job route and resume loading,
+plus backward-compatible frame-range assembly normalization for exact duplicate
+boundary removal. Added synthetic runner, mocked adapter, API, and ffmpeg-filter
+tests. Execution fingerprints invalidate changed windows and downstream consumers;
+new submissions discard supplied terminal state, while resume requires a saved
+job manifest. Request/artifact path hardening is included. Polish remains explicitly
+deferred; visual seam review and live rendering are not claimed. No render, job
+submission, Thor change, merge, push, rebuild, or deployment is included.
+
+Verification: **168 media-pipeline tests passed plus 18 subtests**; one existing
+Starlette deprecation warning. `py_compile` and `git diff --check` passed.
+
 ## 2026-12-23 — Fast-video continuity Phase 1A contract review fixes
 
 Static review found and fixed two contract issues: continuity handoffs now use

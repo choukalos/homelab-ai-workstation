@@ -76,6 +76,9 @@ import uvicorn
 import workflows as wf
 import comfy_client as cc
 import audiobooks as ab
+import continuity as continuity
+import continuity_runner as continuity_runner
+import continuity_matrix as continuity_matrix
 
 RUN_DIR = Path("/home/chuck/data/comfyui/run")
 JOB_DIR = RUN_DIR / "media_jobs"
@@ -1353,11 +1356,19 @@ def _probe_summary(path) -> dict:
                     break
             except ValueError:
                 continue
+    frame_count = None
+    if vstream:
+        raw_frames = vstream.get("nb_frames") or vstream.get("nb_read_frames")
+        try:
+            frame_count = int(raw_frames) if raw_frames is not None else None
+        except (TypeError, ValueError):
+            frame_count = None
     return {
         "duration_s": round(float(fmt.get("duration") or 0), 3),
         "width": vstream.get("width") if vstream else None,
         "height": vstream.get("height") if vstream else None,
         "fps": round(fps, 3) if fps else None,
+        "frames": frame_count,
         "video_codec": vstream.get("codec_name") if vstream else None,
         "audio_codecs": [s.get("codec_name") for s in astreams],
         "size_bytes": int(fmt.get("size") or 0),
@@ -1458,13 +1469,43 @@ def _verify_token(token: str) -> Path | None:
 
 
 def _shot_spec(s) -> dict:
-    """Normalize an assemble shot entry (str or {path, in?, out?, duration?})."""
+    """Normalize an assemble shot entry, including optional frame ranges.
+
+    ``start_frame``/``end_frame`` are zero-based and end-exclusive.  They are
+    used by continuity duplicate removal; existing in/out/duration callers keep
+    their original behavior and cannot be combined with a frame range.
+    """
     if isinstance(s, str):
-        return {"path": s, "in": None, "out": None, "duration": None}
+        return {"path": s, "in": None, "out": None, "duration": None,
+                "start_frame": None, "end_frame": None}
     if isinstance(s, dict) and s.get("path"):
         return {"path": s["path"], "in": s.get("in"), "out": s.get("out"),
-                "duration": s.get("duration")}
+                "duration": s.get("duration"), "start_frame": s.get("start_frame"),
+                "end_frame": s.get("end_frame")}
     raise ValueError(f"bad shot entry: {s!r}")
+
+
+def _frame_range(spec: dict):
+    start, end = spec.get("start_frame"), spec.get("end_frame")
+    if start is None and end is None:
+        return None
+    if start is None or end is None:
+        raise ValueError("shot frame range requires both start_frame and end_frame")
+    values = []
+    for value, label in ((start, "start_frame"), (end, "end_frame")):
+        if isinstance(value, bool):
+            raise ValueError(f"shot {label} must be an integer")
+        if isinstance(value, float):
+            if not math.isfinite(value) or not value.is_integer():
+                raise ValueError(f"shot {label} must be an integer")
+            value = int(value)
+        if not isinstance(value, int):
+            raise ValueError(f"shot {label} must be an integer")
+        values.append(value)
+    start, end = values
+    if start < 0 or end <= start:
+        raise ValueError("shot frame range must satisfy 0 <= start_frame < end_frame")
+    return start, end
 
 
 def run_ffmpeg(args, timeout=1800):
@@ -2267,6 +2308,7 @@ def flow_assemble(payload: dict, jid: str):
     adjustments = []
     for i, s in enumerate(shots):
         spec = _shot_spec(s)
+        frame_range = _frame_range(spec)
         sp_host = resolve(spec["path"])
         if not sp_host.exists():
             raise FileNotFoundError(f"shot not found: {sp_host}")
@@ -2275,7 +2317,10 @@ def flow_assemble(payload: dict, jid: str):
         n = to_container(n_host)
         cmd = ["-y"]
         vf_hold = ""
+        vf_frame = ""
         if not _is_video(sp_host):
+            if frame_range is not None:
+                raise ValueError(f"shot {i}: frame ranges require a video source")
             # Still image: no duration keeps today's behavior (1-frame ~0s clip);
             # explicit duration renders a pixel-static clip (M2 logic).
             if spec["duration"] is not None:
@@ -2283,6 +2328,13 @@ def flow_assemble(payload: dict, jid: str):
             cmd += ["-i", sp]
         else:
             cmd += ["-i", sp]
+            if frame_range is not None:
+                if any(spec[key] is not None for key in ("in", "out", "duration")):
+                    raise ValueError(
+                        f"shot {i}: frame ranges cannot be combined with in/out/duration")
+                start_frame, end_frame = frame_range
+                vf_frame = (f"trim=start_frame={start_frame}:end_frame={end_frame},"
+                            "setpts=PTS-STARTPTS,")
             in_s = float(spec["in"]) if spec["in"] is not None else 0.0
             if spec["in"] is not None:
                 cmd += ["-ss", f"{in_s:.3f}"]
@@ -2321,10 +2373,12 @@ def flow_assemble(payload: dict, jid: str):
             elif spec["out"] is not None:
                 cmd += ["-t", f"{window_s:.3f}"]
         cmd += ["-vf",
-                f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                vf_frame + f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
                 f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}{vf_hold}",
-                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
-                "-an", n]
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p"]
+        if frame_range is not None:
+            cmd += ["-frames:v", str(frame_range[1] - frame_range[0])]
+        cmd += ["-an", n]
         run_ffmpeg(cmd, timeout=1800)
         norm.append(n)
         _progress("normalize" if upscale_each else "assemble", i + 1,
@@ -3069,12 +3123,47 @@ def flow_audiobook(payload: dict, jid: str):
     }
 
 
+# ------------------------------------------------------- video continuity
+
+def flow_continuity(payload: dict, jid: str):
+    """Run a resumable continuity manifest inside the existing FIFO job.
+
+    The adapter executes child workflow steps synchronously in separate job
+    directories.  It never enqueues a child and waits on the same single-slot
+    queue, so a parent cannot deadlock behind itself.
+    """
+    manifest = payload.get("manifest")
+    if not isinstance(manifest, dict):
+        raise ValueError("continuity manifest must be an object")
+    manifest = continuity.validate_manifest(manifest)
+    if not payload.get("resume_job_id"):
+        # A new submission is always fresh.  Terminal artifacts are restored
+        # only by the resume_job_id path, which loads the old job's manifest.
+        manifest = continuity.reset_execution(manifest)
+    manifest_path = JOB_DIR / jid / "continuity_manifest.json"
+    executor = continuity_matrix.MatrixContinuityExecutor(
+        jid, manifest_path, user=payload.get("user"), client=payload.get("client"))
+    # Persist before the first step, including when a resumed manifest already
+    # has reusable terminal artifacts and therefore needs no state transition.
+    executor.save_manifest(manifest)
+    runner = continuity_runner.ContinuityRunner(
+        executor, retries=payload.get("retries", 1), run_qc=payload.get("run_qc", True))
+    result = runner.execute(manifest, resume=bool(payload.get("resume_job_id")))
+    return {
+        "video": result["video"], "assembly": result["assembly"], "qc": result["qc"],
+        "resumed_windows": result["resumed_windows"],
+        "assembly_reused": result["assembly_reused"],
+        "manifest": str(manifest_path), "visual_review": result["visual_review"],
+    }
+
+
 # ------------------------------------------------------------------ runner
 FLOW_MAP = {
     "storyboard": flow_storyboard,
     "images": flow_images,
     "images_edit": flow_images_edit,
     "shots": flow_shots,
+    "continuity": flow_continuity,
     "tts": flow_tts,
     "audiobook": flow_audiobook,
     "voices_add": flow_voices_add,
@@ -3140,7 +3229,7 @@ def health():
                      "animatic", "extract-frame", "assemble-grade",
                      "qc-montage", "montage", "lipsync",
                      "montage-image", "upscale-image", "separate-stems",
-                     "audiobook", "audiobook-resume"],
+                     "audiobook", "audiobook-resume", "video-continuity"],
         # T4: ACE-Step duration cap (verified via audit; env-overridable).
         "music_max_duration_s": MUSIC_MAX_DURATION_S,
         "retention_days": MEDIA_JOB_RETENTION_DAYS,
@@ -3776,6 +3865,94 @@ async def api_assemble(payload: dict):
 
 
 # ------------------------------------------------------------------ M1-M3: ffmpeg job flows
+CONTINUITY_RESUME_ID_RE = re.compile(r"^[a-f0-9]{12}$")
+CONTINUITY_MAX_BODY_BYTES = 8 * 1024 * 1024
+
+
+def _load_continuity_resume(resume_id: str) -> dict:
+    """Load only a terminal continuity job's own durable manifest."""
+    if not CONTINUITY_RESUME_ID_RE.fullmatch(str(resume_id or "")):
+        raise ValueError("resume_job_id must be a 12-character media job ID")
+    old = (JOB_DIR / str(resume_id)).resolve()
+    if old.parent != JOB_DIR.resolve() or not old.is_dir():
+        raise FileNotFoundError(f"continuity resume job directory not found: {resume_id}")
+    old_job = JOBS.get(resume_id)
+    if old_job and old_job.get("flow") != "continuity":
+        raise ValueError("resume_job_id is not a continuity job")
+    if old_job and old_job.get("status") in ("queued", "running"):
+        raise ValueError("cannot resume a queued or running continuity job")
+    path = old / "continuity_manifest.json"
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        raise FileNotFoundError(f"continuity manifest not found: {path}") from e
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("continuity manifest exceeds 8 MiB")
+    try:
+        manifest = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise ValueError(f"continuity manifest is invalid JSON: {e}") from e
+    if not isinstance(manifest, dict):
+        raise ValueError("continuity manifest must be an object")
+    return continuity.validate_manifest(manifest)
+
+
+@app.post("/continuity")
+async def api_continuity(request: Request):
+    """Submit a schema-1 continuity manifest as one resumable Matrix job.
+
+    JSON body: ``{manifest, retries?, run_qc?, user?, client?}``.  To resume,
+    use ``{resume_job_id, retries?, run_qc?, ...}``; the saved manifest is
+    loaded from that job's directory.  Reference keyframes and generated
+    artifacts must be existing files under ``media_jobs``.  No render is
+    started by this branch until it is explicitly deployed and submitted.
+    """
+    try:
+        content_length = request.headers.get("content-length")
+        if content_length and int(content_length) > CONTINUITY_MAX_BODY_BYTES:
+            raise HTTPException(413, "continuity request exceeds 8 MiB")
+        body = await request.body()
+        if len(body) > CONTINUITY_MAX_BODY_BYTES:
+            raise HTTPException(413, "continuity request exceeds 8 MiB")
+        payload = json.loads(body)
+    except HTTPException:
+        raise
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, f"invalid JSON body: {e}")
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "continuity payload must be a JSON object")
+    resume = str(payload.get("resume_job_id") or "").strip()
+    try:
+        if resume:
+            if payload.get("manifest") is not None:
+                raise ValueError("use resume_job_id without a replacement manifest")
+            manifest = _load_continuity_resume(resume)
+        else:
+            manifest = payload.get("manifest")
+            if not isinstance(manifest, dict):
+                raise ValueError("manifest must be an object")
+            manifest = continuity.reset_execution(continuity.validate_manifest(manifest))
+        if manifest.get("polish", {}).get("enabled", False):
+            raise ValueError("polish execution is deferred; set polish.enabled=false")
+        retries = payload.get("retries", 1)
+        if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= 4:
+            raise ValueError("retries must be an integer in 0..4")
+        run_qc = payload.get("run_qc", True)
+        if not isinstance(run_qc, bool):
+            raise ValueError("run_qc must be boolean")
+    except (ValueError, OSError, continuity.ContinuityError) as e:
+        raise HTTPException(400, str(e))
+    job_payload = {
+        "manifest": manifest, "retries": retries, "run_qc": run_qc,
+        "user": payload.get("user"), "client": payload.get("client"),
+        "resume_job_id": resume or None,
+    }
+    with job_slot():
+        jid = new_job("continuity", job_payload)
+        enqueue_job(jid, "continuity", job_payload, {})
+    return {"job_id": jid}
+
+
 @app.post("/trim")
 async def api_trim(payload: dict):
     with job_slot():

@@ -1,9 +1,12 @@
-# Matrix fast-video continuity — Phase 1A architecture
+# Matrix fast-video continuity — Phase 1A architecture (planner)
 
-- Status: draft — task-branch implementation only; not deployed
+- Status: historical planner contract — Phase 1B execution is documented separately; not deployed
 - Date: 2026-12-23
 - Spec: `media_enhancement_todo.md`, Phase 1A (local planning source)
 - Supersedes: none
+- Phase 1B: `docs/matrix_video_continuity_phase1b.md` adds the execution adapter
+  and `/continuity` parent job. The Phase 1A non-goal of no HTTP endpoint applied
+  to the planner-only stage; it does not describe the later Phase 1B code.
 
 ## 1. Context & goals
 
@@ -87,7 +90,8 @@ For windows after the first, the handoff records the previous video/window IDs,
 expected last-frame extraction, and an optional end keyframe. `extract_frame`
 contains exact zero-based `frame: frames - 1` and its `source` is the previous
 video only when that predecessor is done; otherwise the source is `null` and the
-flow must wait. The existing `/extract_frame` can produce that indexed PNG; the future flow must
+flow must wait. A later explicit `start_keyframe` instead produces
+`explicit-start-i2v` with no extraction instruction. The existing `/extract_frame` can produce that indexed PNG; the future flow must
 place it in the approved job/source area and pass that path as the next window's
 `keyframe`. An `end_keyframe` uses the existing Wan FLF2V path. Neither path is
 a latent join or a guarantee of a seamless boundary.
@@ -163,8 +167,9 @@ a new schema version.
 
 1. Commit and test this branch without merging or deploying.
 2. Review the manifest contract and deterministic tests with Chuck.
-3. Separately approve Phase 1B rendering after the Thor audiobook-tooling gate is
-   in a good spot; use a two-window Wan-fast sample and seam/QC review.
+3. Phase 1B execution code and mocked tests may be prepared on the task branch.
+   Separately approve the live two-window Wan-fast render only after the Thor
+   audiobook-tooling gate is in a good spot; then perform seam/QC review.
 4. Rollback is simply not merging this branch; no migration or live-state cleanup
    is required. Any later deployment gets its own health/log watch and approval.
 

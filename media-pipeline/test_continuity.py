@@ -63,6 +63,16 @@ def test_plan_composes_prompts_and_handoffs_without_mutating_input():
     assert third["timeline"]["end_frame"] == 240
 
 
+def test_explicit_later_start_is_not_a_last_frame_handoff():
+    manifest = make_manifest(count=2, with_end=False)
+    manifest["windows"][1]["start_keyframe"] = "explicit.png"
+    handoff = c.plan_manifest(manifest)["windows"][1]["handoff"]
+    assert handoff["conditioning"] == "explicit-start-i2v"
+    assert handoff["extract_frame"] is None
+    assert handoff["expected_last_frame_index"] is None
+    assert handoff["start_keyframe"] == "explicit.png"
+
+
 def test_nine_window_math_matches_enhancement_example():
     plan = c.plan_manifest(make_manifest(count=9))
     assert plan["total_frames"] == 721
