@@ -17,7 +17,7 @@ SCHEMA_VERSION = 1
 # Increment when compose_prompt() changes in a way that can affect rendered
 # artifacts. The runner includes this in execution fingerprints so a prompt
 # contract update cannot silently reuse windows produced by an older prompt.
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 MAX_WINDOWS = 100
 MAX_EARLY_OBJECTS = 32
 MAX_PROMPT_CHARS = 16000
@@ -302,10 +302,16 @@ def compose_prompt(manifest: dict, window: dict) -> str:
         "Maintain consistent subject identity, screen direction, and motion across windows.",
     ]
     if window.get("index", 1) > 1:
-        lines.append(
-            "Boundary rule: match the previous window's final pose and motion at the first frame; "
-            "do not cut, jump, reset, re-establish the scene, or move objects to a new position."
-        )
+        if window.get("start_keyframe"):
+            lines.append(
+                "Boundary rule: use the explicitly supplied start image as the continuity boundary; "
+                "do not replace it with the previous window's final pose."
+            )
+        else:
+            lines.append(
+                "Boundary rule: match the previous window's final pose and motion at the first frame; "
+                "do not cut, jump, reset, re-establish the scene, or move objects to a new position."
+            )
     if previous_end:
         lines.append(f"Previous ending: {previous_end}")
     lines.extend([f"New action: {action}", f"Steady hold: {steady_hold}"])

@@ -4,7 +4,7 @@
 - Date: 2026-12-23
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
 - Final deployed code: `856ce02`; live evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
-- Current branch-only change: continuity prompt contract v2 and execution-fingerprint hardening; no corrective render or deployment yet
+- Current branch-only change: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening; no corrective render or deployment yet
 - Scope: targeted Matrix rebuild and synthetic two-window Wan-fast QA only; Thor, real books, cloud TTS, and public publishing remain separate
 
 ## 1. Scope and honest boundary

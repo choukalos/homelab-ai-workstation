@@ -1,5 +1,14 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Continuity prompt contract v3 (branch-only)
+
+Resolved a prompt-contract conflict for later windows with an explicit start
+keyframe: the explicit start is now the continuity boundary instead of also
+requesting the previous window's final pose. The last-frame-handoff prompt rule
+is unchanged. Bumped `PROMPT_VERSION` to 3 so execution fingerprints invalidate
+artifacts produced under the conflicting v2 rules. Added a focused regression.
+No Matrix deployment or corrective GPU render was performed.
+
 ## 2026-12-23 — Continuity prompt contract v2 (branch-only)
 
 Strengthened continuity prompts so the supplied start image is authoritative for
