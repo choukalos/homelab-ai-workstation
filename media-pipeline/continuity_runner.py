@@ -89,7 +89,7 @@ def _error_text(exc: BaseException) -> str:
     return text[:c.MAX_JOB_ERROR_CHARS]
 
 
-_EXECUTION_VERSION = 1
+_EXECUTION_VERSION = 2
 _GLOBAL_SIGNATURE_FIELDS = (
     "scene_id", "subject", "model", "width", "height", "frames", "fps", "seed",
     "overlap_frames", "boundary_mode",
@@ -107,6 +107,9 @@ def _signature(value) -> str:
 
 def _execution_signatures(plan: dict) -> dict:
     global_values = {key: plan.get(key) for key in _GLOBAL_SIGNATURE_FIELDS}
+    # Prompt text is derived, not stored as a signature field. Bind the prompt
+    # contract explicitly so changing compose_prompt() invalidates old windows.
+    global_values["prompt_version"] = c.PROMPT_VERSION
     window_values = []
     for window in plan["windows"]:
         values = {key: window.get(key) for key in _WINDOW_SIGNATURE_FIELDS}

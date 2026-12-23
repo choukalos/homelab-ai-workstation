@@ -1,5 +1,18 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Continuity prompt contract v2 (branch-only)
+
+Strengthened continuity prompts so the supplied start image is authoritative for
+frame 0 and later windows explicitly match the previous final pose and motion.
+Added prompt contract v2 to execution fingerprints and bumped the execution
+contract to version 2, preventing prompt-only changes from reusing old terminal
+windows. Added regressions for the new prompt rules and invalidation behavior.
+
+Verification: **175 media-pipeline tests plus 18 subtests passed**, including
+**45 focused continuity tests**; `py_compile` and `git diff --check` passed.
+No Matrix deployment or corrective GPU render was performed; the existing
+visual QA verdict remains PARTIAL.
+
 ## 2026-12-23 — Fast-video continuity targeted deployment and live QA (PARTIAL)
 
 Merged and pushed the continuity branch, then rebuilt only `media_pipeline`.

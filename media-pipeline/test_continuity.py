@@ -47,6 +47,9 @@ def test_plan_composes_prompts_and_handoffs_without_mutating_input():
         assert window["shot"]["frames"] == 81
         assert window["shot"]["seed"] == 42
     assert "Previous ending: previous ending 1" in plan["windows"][1]["prompt"]
+    assert "authoritative frame-0 composition" in plan["windows"][0]["prompt"]
+    assert "Boundary rule: match the previous window's final pose" in plan["windows"][1]["prompt"]
+    assert "Boundary rule" not in plan["windows"][0]["prompt"]
 
     first, second, third = plan["windows"]
     assert first["handoff"]["conditioning"] == "i2v"
