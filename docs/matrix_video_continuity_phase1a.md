@@ -165,3 +165,31 @@ a new schema version.
    in a good spot; use a two-window Wan-fast sample and seam/QC review.
 4. Rollback is simply not merging this branch; no migration or live-state cleanup
    is required. Any later deployment gets its own health/log watch and approval.
+
+## 10. Read-only baseline reconciliation (2026-12-23)
+
+Performed while the Thor audiobook workstream is separate. This audit used only
+`GET /health`, `GET /jobs`, and read-only inspection of the durable
+`jobs.jsonl`; it submitted no job and performed no render.
+
+- Matrix health was `ok: true`, with no running or queued jobs. The default
+  `/jobs` response returned 50 rows; the raw durable ledger contains 430 shot
+  rows, so that response count is not the ledger total.
+- Six historical rows have `params.model: wan14b_fast` but ledger
+  `model: ltxv-2b-0.9.6-distilled`: `8882b4f476fc`, `e89121d609ce`,
+  `e43fdacea07d`, `6156527ff8f2`, `189326b99485`, and `0c609e696aba`.
+  Five belong to `spaceship-battle`; the other is the QA script row. All are
+  dated 2026-12-13.
+- The current container image was created/started on 2026-12-23, after those
+  rows. Its `/app/metering.py` SHA-256 matches the branch file
+  (`2a3cb1deff91d70865ead5d4afcb12ab1f21dbefb1d153225b7ac4fd6ae386f6`).
+  A read-only call to the deployed `_model_for()` returned:
+  `ltxv2b -> ltxv-2b-0.9.6-distilled`,
+  `wan14b -> wan2.2-14b-i2v-gguf-q8`, and
+  `wan14b_fast -> wan2.2-14b-i2v-fast-4step`.
+
+**Conclusion:** the six rows are historical stale metering labels, not evidence
+of a current deployed model-label regression. Do not use the ledger's `model`
+field alone for fast-vs-base spend or timing comparisons; use the preserved
+`params.model` and normalize historical rows explicitly. The ledger was not
+rewritten. Existing benchmark figures were not re-measured in this audit.

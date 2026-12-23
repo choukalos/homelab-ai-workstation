@@ -1,5 +1,14 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Fast-video continuity Phase 1A baseline audit (read-only)
+
+Recorded the Matrix health/job-ledger reconciliation in the Phase 1A design.
+Six 2026-12-13 rows preserve `params.model: wan14b_fast` but have the historical
+LTXV metering label. The current container's metering code matches the branch
+and maps `wan14b_fast` to `wan2.2-14b-i2v-fast-4step`; the rows are therefore
+historical stale labels, not evidence of a current regression. No ledger
+rewrite, job submission, render, Thor change, or deployment was performed.
+
 ## 2026-12-23 — Fast-video continuity Phase 1A QC planning (not deployed)
 
 Added `continuity.plan_qc()` for deterministic per-window and seam QC contracts.
