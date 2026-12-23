@@ -3876,8 +3876,12 @@ def _load_continuity_resume(resume_id: str) -> dict:
     """Load only a terminal continuity job's own durable manifest."""
     if not CONTINUITY_RESUME_ID_RE.fullmatch(str(resume_id or "")):
         raise ValueError("resume_job_id must be a 12-character media job ID")
-    old = (JOB_DIR / str(resume_id)).resolve()
-    if old.parent != JOB_DIR.resolve() or not old.is_dir():
+    base = JOB_DIR.resolve()
+    job_dir = base / str(resume_id)
+    if job_dir.is_symlink():
+        raise ValueError("continuity resume job directory must not be a symlink")
+    old = job_dir.resolve()
+    if old != job_dir or old.parent != base or not old.is_dir():
         raise FileNotFoundError(f"continuity resume job directory not found: {resume_id}")
     # The live registry is authoritative while this process is running.  After
     # a restart, use the durable ledger as well: a directory containing a JSON
@@ -3917,8 +3921,9 @@ async def api_continuity(request: Request):
     JSON body: ``{manifest, retries?, run_qc?, user?, client?}``.  To resume,
     use ``{resume_job_id, retries?, run_qc?, ...}``; the saved manifest is
     loaded from that job's directory.  Reference keyframes and generated
-    artifacts must be existing files under ``media_jobs``.  No render is
-    started by this branch until it is explicitly deployed and submitted.
+    artifacts must be existing files under ``media_jobs``. Submission creates
+    one queued parent job; rendering happens when that job runs. Resume and
+    artifact-reuse rules are documented in ``docs/matrix_video_continuity_phase1b.md``.
     """
     try:
         content_length = request.headers.get("content-length")

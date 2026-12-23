@@ -166,6 +166,27 @@ def test_api_resume_rejects_manifest_symlink(tmp_path, monkeypatch):
     assert calls == []
 
 
+def test_api_resume_rejects_job_directory_symlink(tmp_path, monkeypatch):
+    import server
+
+    job_dir = tmp_path / "media_jobs"
+    old_id = "abcdef012345"
+    target = job_dir / "target-job"
+    target.mkdir(parents=True)
+    (target / "continuity_manifest.json").write_text(json.dumps(make_manifest()))
+    (job_dir / old_id).symlink_to(target, target_is_directory=True)
+    monkeypatch.setattr(server, "JOB_DIR", job_dir)
+    monkeypatch.setattr(server, "JOBS", {
+        old_id: {"flow": "continuity", "status": "done"},
+    })
+    calls = patch_submission(monkeypatch, server)
+
+    response = TestClient(server.app).post(
+        "/continuity", json={"resume_job_id": old_id})
+    assert response.status_code == 400
+    assert calls == []
+
+
 def test_api_rejects_resume_while_previous_job_is_running(tmp_path, monkeypatch):
     import server
 
