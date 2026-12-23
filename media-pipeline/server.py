@@ -246,18 +246,22 @@ UPLOADS_DIR = JOB_DIR / "uploads"
 AUDIOBOOK_JSON_BODY_BYTES = int(os.environ.get("AUDIOBOOK_JSON_BODY_BYTES", str(1024 * 1024)))
 AUDIOBOOK_MULTIPART_OVERHEAD_BYTES = int(os.environ.get(
     "AUDIOBOOK_MULTIPART_OVERHEAD_BYTES", str(2 * 1024 * 1024)))
+CONTINUITY_MAX_BODY_BYTES = 8 * 1024 * 1024
 
 
 @app.middleware("http")
 async def _limit_audiobook_and_tts_body(request: Request, call_next):
     """Spool bounded request bodies before FastAPI parses or routes them."""
     path = request.url.path
-    if path not in ("/tts", "/audiobook", "/audiobook/upload"):
+    if path == "/continuity":
+        cap = CONTINUITY_MAX_BODY_BYTES
+    elif path not in ("/tts", "/audiobook", "/audiobook/upload"):
         return await call_next(request)
-    multipart = request.headers.get("content-type", "").lower().startswith(
-        "multipart/form-data")
-    cap = (UPLOAD_MAX_MB * 1024 * 1024 + AUDIOBOOK_MULTIPART_OVERHEAD_BYTES
-           if multipart and path != "/tts" else AUDIOBOOK_JSON_BODY_BYTES)
+    else:
+        multipart = request.headers.get("content-type", "").lower().startswith(
+            "multipart/form-data")
+        cap = (UPLOAD_MAX_MB * 1024 * 1024 + AUDIOBOOK_MULTIPART_OVERHEAD_BYTES
+               if multipart and path != "/tts" else AUDIOBOOK_JSON_BODY_BYTES)
     raw_length = request.headers.get("content-length")
     if raw_length is not None:
         try:
@@ -3866,7 +3870,6 @@ async def api_assemble(payload: dict):
 
 # ------------------------------------------------------------------ M1-M3: ffmpeg job flows
 CONTINUITY_RESUME_ID_RE = re.compile(r"^[a-f0-9]{12}$")
-CONTINUITY_MAX_BODY_BYTES = 8 * 1024 * 1024
 
 
 def _load_continuity_resume(resume_id: str) -> dict:

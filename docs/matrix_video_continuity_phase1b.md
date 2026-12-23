@@ -84,7 +84,8 @@ existing `/jobs/{job_id}` endpoint. New submissions always start fresh: supplied
 `done` window/assembly/QC state is discarded, and only `resume_job_id` restores
 terminal state. Reference keyframes and generated artifacts must resolve to
 existing files under `media_jobs`; arbitrary host paths are rejected by the
-adapter. Request bodies are capped at 8 MiB.
+adapter. Request bodies are capped at 8 MiB by the bounded-body middleware,
+including chunked requests without `Content-Length`.
 
 ### Resume
 

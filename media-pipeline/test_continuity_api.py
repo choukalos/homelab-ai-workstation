@@ -182,6 +182,18 @@ def test_api_rejects_oversized_request_before_creating_job(monkeypatch):
     assert calls == []
 
 
+def test_api_chunked_continuity_body_is_capped_before_job_creation(monkeypatch):
+    import server
+
+    calls = patch_submission(monkeypatch, server)
+    chunks = iter([b"x" * (1024 * 1024) for _ in range(9)])
+    response = TestClient(server.app).post(
+        "/continuity", content=chunks, headers={"content-type": "application/json"})
+    assert response.status_code == 413
+    assert response.request.headers.get("transfer-encoding") == "chunked"
+    assert calls == []
+
+
 def test_parent_flow_persists_manifest_and_uses_runner_options(tmp_path, monkeypatch):
     import server
 

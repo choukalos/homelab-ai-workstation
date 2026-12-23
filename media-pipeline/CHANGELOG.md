@@ -5,11 +5,13 @@
 Static/security review found that a saved manifest directory alone could be
 accepted after a Matrix restart. Resume now requires a live or durable-ledger
 record proving a terminal `continuity` job, confines the manifest path, and uses
-the bounded regular-file reader. Added regressions for missing/wrong durable
-records and manifest symlinks.
+the bounded regular-file reader. The 8 MiB request cap now also runs through
+the bounded-body middleware before buffering, including chunked requests.
+Added regressions for missing/wrong durable records, manifest symlinks, and
+chunked oversized bodies.
 
-Verification: **170 media-pipeline tests plus 18 subtests passed**; focused
-continuity tests **40 passed**; `py_compile` and `git diff --check` passed.
+Verification: **171 media-pipeline tests plus 18 subtests passed**; focused
+continuity tests **41 passed**; `py_compile` and `git diff --check` passed.
 
 ## 2026-12-23 — Fast-video continuity Phase 1B orchestration (synthetic/mocked only)
 
