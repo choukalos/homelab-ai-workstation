@@ -1,6 +1,6 @@
 # media-pipeline CHANGELOG
 
-## 2026-12-23 — Audiobook OCR runtime and fallback (not deployed)
+## 2026-12-23 — Audiobook OCR runtime and fallback (deployed 2026-12-23)
 
 Added Tesseract with English data and Poppler utilities (`pdftotext` and
 `pdftoppm`) to the `media-pipeline` Dockerfile, plus Pillow for `pypdf` embedded
@@ -8,12 +8,14 @@ image decoding. `_ocr_pdf()` now decodes all `pypdf` images before OCR and falls
 back to rendering the page with `pdftoppm` if decoding fails, without duplicating
 partial OCR text. Added a regression test for that fallback.
 
-Verification: the test image built successfully; Tesseract 5.5.0, English data,
-Poppler 25.03.0, and Pillow were present. A synthetic scanned PDF passed through
-Matrix `_extract_pdf()` with the expected OCR text. Focused audiobook suites:
-**69 tests plus 18 subtests passed**. The live `media_pipeline` container was not
-rebuilt/restarted, and no real-book processing, deployment, push, or NAS change
-was performed.
+Verification: focused audiobook suites passed (**69 tests plus 18 subtests**),
+plus **56 additional flow/regression tests**. The change was merged to `main` in
+`ac04ff4` and deployed with `model-manager rebuild media-pipeline`. The live
+container passed a synthetic scanned-PDF `_extract_pdf()` OCR check with the
+expected text; Tesseract 5.5.0, Poppler 25.03.0, Pillow 13.0.0, and pypdf 7.4.2
+were verified. A 10-minute post-deploy health/log watch remained healthy with no
+new errors. No real-book processing, Thor/laptop deployment, model change, or
+NAS change was performed.
 
 ## 2026-12-23 — Audiobook documentation architecture correction (no code/deploy)
 

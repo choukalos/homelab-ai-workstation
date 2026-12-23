@@ -64,7 +64,7 @@ pre-existing dirty files; preserve them and do not clean unrelated work.
 
 | Existing asset | Reuse | Current gap / required verification |
 |---|---|---|
-| Matrix `/audiobook` and `/audiobook/upload` | JSON source or multipart book; asynchronous job ID; `voice`, `style_prompt`, `provider`, `max_chars`, `retries`, `ocr`, and `resume_job_id` | Short synthetic TXT XTTS/M4B and one-chapter resume are observed; synthetic scanned-PDF OCR passes in a test image, while real-book formats, multi-chapter resume, and live OCR deployment remain unverified |
+| Matrix `/audiobook` and `/audiobook/upload` | JSON source or multipart book; asynchronous job ID; `voice`, `style_prompt`, `provider`, `max_chars`, `retries`, `ocr`, and `resume_job_id` | Short synthetic TXT XTTS/M4B and one-chapter resume are observed; live synthetic scanned-PDF OCR passed after the 2026-12-23 deployment, while authorized real-book formats and multi-chapter resume remain unverified |
 | Matrix `/upload`, `/jobs/{id}`, `/dl_token`, `/dl/{token}` | File staging, polling, and signed artifact retrieval | Use the existing chat staging path or authenticated Thor upload relay; do not give the laptop direct Matrix access |
 | `mcp/servers/media/media_pipeline_client.py` | HTTP, multipart, polling, ledger, fetch, and pull helpers | No audiobook submit method was found in the inspected source; add only a thin method if needed |
 | `mcp/servers/media/server.py` | FastMCP server, identity forwarding, `media_job_result`, `media_list_jobs`, `media_fetch`, and `media_pull` | Live gateway check found the generic tools but no `media_audiobook`/`media_audiobook_upload`; add a thin wrapper only after reviewing the unresolved `mcp_audiobooks` entry below |

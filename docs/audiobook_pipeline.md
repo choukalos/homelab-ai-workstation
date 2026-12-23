@@ -1,6 +1,6 @@
 # Book-to-audiobook pipeline
 
-**Status:** additive Matrix media-pipeline flow, implemented 2026-12-22; OCR runtime/fallback changes are implemented and test-image verified in the working tree, while live deployment and authorized real-book validation remain pending.
+**Status:** additive Matrix media-pipeline flow, implemented 2026-12-22; OCR runtime/fallback changes were deployed and verified with a live synthetic scanned PDF on 2026-12-23, while authorized real-book validation and the Thor/laptop integration remain pending.
 **Related:** `docs/matrix_media_pipeline_api.md` and
 `docs/thor_audiobook_handoff.md`. The target flow is laptop upload → Thor MCP →
 Matrix rendering → M4B returned to the laptop. `docs/audiobook_laptop_scaffold.md`
@@ -49,10 +49,10 @@ Tesseract with English data and Poppler utilities (`pdftotext` and `pdftoppm`)
 for text/OCR fallbacks. If `pypdf` cannot decode an embedded image, the OCR path
 renders the page with `pdftoppm` before running Tesseract.
 
-**Deployment status (2026-12-23):** these changes are implemented and verified in
-a separate test image, but the running `media_pipeline` container has not been
-rebuilt/restarted. Live scanned-PDF OCR remains pending deployment and an
-authorized scanned-book validation. EPUB member count,
+**Deployment status (2026-12-23):** the OCR changes were merged to `main` and
+the live `media_pipeline` container was rebuilt/restarted with
+`model-manager rebuild media-pipeline`. A live synthetic scanned-PDF check passed;
+authorized real-book validation remains pending. EPUB member count,
 per-member size, and actual total expanded-size limits are enforced to prevent
 archive expansion from exhausting the pipeline container. Book input is capped
 at 500 MiB, narration at 5,000,000 characters and 10,000 chapters, PDFs at 5,000
@@ -210,12 +210,15 @@ second smoke job verified an embedded JPEG cover. Additional read-only fixture
 checks parsed both supplied EPUB forms and the MOBI book, and verified text-PDF
 ingestion plus clean scanned-PDF errors when OCR is unavailable.
 
-The working tree now also includes a regression test for `pypdf` decode fallback.
-The focused audiobook suites pass: **69 tests plus 18 subtests**. A separate
-`media-pipeline:audiobook-ocr-check` image was built successfully; Tesseract
-5.5.0, English data, `pdftoppm` 25.03.0, and `pdftotext` 25.03.0 were present,
-and a synthetic scanned PDF passed through Matrix `_extract_pdf()` with the
-expected OCR text. This test image is not the live deployment.
+The committed change includes a regression test for `pypdf` decode fallback.
+The focused audiobook suites pass: **69 tests plus 18 subtests**, and the
+additional flow/regression suites pass: **56 tests**. A separate
+`media-pipeline:audiobook-ocr-check` image also passed the synthetic OCR check.
+The change was merged to `main` as `ac04ff4` and deployed with
+`model-manager rebuild media-pipeline`. The live container reports Tesseract
+5.5.0, Poppler 25.03.0, Pillow 13.0.0, and pypdf 7.4.2; a synthetic scanned PDF
+passed through the live `_extract_pdf()` with the expected OCR text. No real-book
+or TTS job was used for that check.
 
 Read-only checks of the live Matrix ledger on 2026-12-23 also found short
 synthetic TXT XTTS jobs (`1068045917ed`, `466de4cccb26`, and `93d7c201292e`).
