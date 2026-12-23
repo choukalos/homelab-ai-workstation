@@ -93,8 +93,11 @@ adapter. Request bodies are capped at 8 MiB.
 ```
 
 Resume loads `<old-job>/continuity_manifest.json`, rejects a queued/running
-predecessor, and rejects a replacement manifest in the same request. A new
-parent job is created; completed window/assembly/QC artifacts are reused only
+predecessor, and rejects a replacement manifest in the same request. The job
+must be present as a terminal `continuity` job in the live registry or the
+durable jobs ledger; a directory containing JSON alone is not sufficient after
+a restart. The manifest path is confined and read with the bounded regular-file
+reader. A new parent job is created; completed window/assembly/QC artifacts are reused only
 when their files still exist and their execution fingerprints match. Fingerprints
 cover global render settings and each window's action/hold/boundary/keyframe
 definition. Changing an earlier window invalidates it and all downstream

@@ -97,6 +97,65 @@ def test_api_resume_loads_only_saved_continuity_manifest(tmp_path, monkeypatch):
     assert calls[0][2]["resume_job_id"] == old_id
 
 
+def test_api_resume_after_restart_requires_durable_continuity_record(tmp_path, monkeypatch):
+    import server
+
+    job_dir = tmp_path / "media_jobs"
+    old_id = "abcdef012345"
+    old = job_dir / old_id
+    old.mkdir(parents=True)
+    (old / "continuity_manifest.json").write_text(json.dumps(make_manifest()))
+    ledger = tmp_path / "jobs.jsonl"
+    monkeypatch.setattr(server, "JOB_DIR", job_dir)
+    monkeypatch.setattr(server, "JOBS_JSONL", ledger)
+    monkeypatch.setattr(server, "JOBS", {})
+    calls = patch_submission(monkeypatch, server)
+
+    # A directory and a JSON file alone are not authorization to resume.
+    response = TestClient(server.app).post(
+        "/continuity", json={"resume_job_id": old_id})
+    assert response.status_code == 400
+    assert calls == []
+
+    ledger.write_text(json.dumps({
+        "job_id": old_id, "flow": "shots", "status": "done",
+    }) + "\n")
+    response = TestClient(server.app).post(
+        "/continuity", json={"resume_job_id": old_id})
+    assert response.status_code == 400
+    assert calls == []
+
+    ledger.write_text(json.dumps({
+        "job_id": old_id, "flow": "continuity", "status": "done",
+    }) + "\n")
+    response = TestClient(server.app).post(
+        "/continuity", json={"resume_job_id": old_id})
+    assert response.status_code == 200
+    assert calls[0][2]["resume_job_id"] == old_id
+
+
+def test_api_resume_rejects_manifest_symlink(tmp_path, monkeypatch):
+    import server
+
+    job_dir = tmp_path / "media_jobs"
+    old_id = "abcdef012345"
+    old = job_dir / old_id
+    old.mkdir(parents=True)
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps(make_manifest()))
+    (old / "continuity_manifest.json").symlink_to(outside)
+    monkeypatch.setattr(server, "JOB_DIR", job_dir)
+    monkeypatch.setattr(server, "JOBS", {
+        old_id: {"flow": "continuity", "status": "done"},
+    })
+    calls = patch_submission(monkeypatch, server)
+
+    response = TestClient(server.app).post(
+        "/continuity", json={"resume_job_id": old_id})
+    assert response.status_code == 400
+    assert calls == []
+
+
 def test_api_rejects_resume_while_previous_job_is_running(tmp_path, monkeypatch):
     import server
 

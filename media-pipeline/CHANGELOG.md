@@ -1,5 +1,16 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Continuity resume validation hardening
+
+Static/security review found that a saved manifest directory alone could be
+accepted after a Matrix restart. Resume now requires a live or durable-ledger
+record proving a terminal `continuity` job, confines the manifest path, and uses
+the bounded regular-file reader. Added regressions for missing/wrong durable
+records and manifest symlinks.
+
+Verification: **170 media-pipeline tests plus 18 subtests passed**; focused
+continuity tests **40 passed**; `py_compile` and `git diff --check` passed.
+
 ## 2026-12-23 — Fast-video continuity Phase 1B orchestration (synthetic/mocked only)
 
 Added `continuity_runner.py` for sequential, resumable window/assembly/QC execution

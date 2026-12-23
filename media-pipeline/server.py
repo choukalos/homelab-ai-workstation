@@ -3876,18 +3876,28 @@ def _load_continuity_resume(resume_id: str) -> dict:
     old = (JOB_DIR / str(resume_id)).resolve()
     if old.parent != JOB_DIR.resolve() or not old.is_dir():
         raise FileNotFoundError(f"continuity resume job directory not found: {resume_id}")
+    # The live registry is authoritative while this process is running.  After
+    # a restart, use the durable ledger as well: a directory containing a JSON
+    # file is not, by itself, proof that the job was a continuity job.
     old_job = JOBS.get(resume_id)
-    if old_job and old_job.get("flow") != "continuity":
+    if old_job is None:
+        old_job = next((r for r in reversed(_read_jobs_ledger())
+                        if r.get("job_id") == resume_id), None)
+    if not old_job or old_job.get("flow") != "continuity":
         raise ValueError("resume_job_id is not a continuity job")
-    if old_job and old_job.get("status") in ("queued", "running"):
+    if old_job.get("status") in ("queued", "running"):
         raise ValueError("cannot resume a queued or running continuity job")
-    path = old / "continuity_manifest.json"
+    if old_job.get("status") not in ("done", "error", "timeout", "killed"):
+        raise ValueError("resume_job_id does not have a terminal continuity job status")
+    path = (old / "continuity_manifest.json").resolve()
+    if path.parent != old or not path.is_file():
+        raise FileNotFoundError(f"continuity manifest not found: {path}")
     try:
-        raw = path.read_bytes()
+        # Bound the read before parsing; do not follow a manifest symlink or
+        # consume an unbounded file from a LAN caller.
+        raw = ab.read_file_bounded(path, CONTINUITY_MAX_BODY_BYTES)
     except OSError as e:
         raise FileNotFoundError(f"continuity manifest not found: {path}") from e
-    if len(raw) > 8 * 1024 * 1024:
-        raise ValueError("continuity manifest exceeds 8 MiB")
     try:
         manifest = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
