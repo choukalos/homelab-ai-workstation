@@ -17,9 +17,8 @@
 > [2026-12-23 QA report](matrix_video_continuity_qa_2026-12-23.md). Technical
 > checks passed, but the sampled visual seam was not approved.
 > **Audiobook:** see [Book-to-audiobook pipeline](audiobook_pipeline.md) for ingestion,
-> resume, M4B, OCR, and the XTTS narration-style boundary. The current
-> laptop → Thor → Matrix → returned-M4B integration handoff is
-> [`docs/thor_audiobook_handoff.md`](thor_audiobook_handoff.md).
+> resume, M4B, OCR, and the XTTS narration-style boundary. Thor-side integration
+> is maintained separately; see [the Thor contract](matrix_thor_contract.md).
 
 The **media-pipeline** service (container `media_pipeline`, image
 `media-pipeline:latest`) is a thin FastAPI orchestrator on the GPU host with no
@@ -173,8 +172,8 @@ Notes:
   style-prompt API (requested style text is preserved in manifest metadata with
   `applied: false`, while the current worker narrates source text and passes no
   style argument). Thor's integration contract is in
-  [`thor_audiobook_handoff.md`](thor_audiobook_handoff.md); sending real book
-  text to Matrix requires Chuck's separate approval.
+  [`matrix_thor_contract.md`](matrix_thor_contract.md); sending real book text
+  to Matrix requires Chuck's separate approval.
 - **Voice library** (2026-09-25): manifest at
   `<basedir>/models/tts/voices/manifest.json` (auto-seeded on first boot with
   the protected `trailer` + `default` entries). `POST /voices` QC's the

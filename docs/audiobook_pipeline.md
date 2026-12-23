@@ -2,9 +2,11 @@
 
 **Status:** additive Matrix media-pipeline flow, implemented 2026-12-22; OCR runtime/fallback changes were deployed and verified with a live synthetic scanned PDF on 2026-12-23; synthetic interrupted multi-chapter resume and retry hardening coverage was added on 2026-12-23 (test-only), while live Matrix multi-chapter validation, authorized real-book validation, and the Thor/laptop integration remain pending.
 **Related:** `docs/matrix_media_pipeline_api.md` and
-`docs/thor_audiobook_handoff.md`. The target flow is laptop upload → Thor MCP →
-Matrix rendering → M4B returned to the laptop. `docs/audiobook_laptop_scaffold.md`
-is retained only as a superseded historical scaffold.
+`docs/matrix_thor_contract.md`. The target flow is laptop upload → Thor MCP →
+Matrix rendering → M4B returned to the laptop. Thor-side audiobook integration
+is maintained separately; live gateway and end-to-end validation remain pending.
+`docs/audiobook_laptop_scaffold.md` is retained only as a superseded historical
+scaffold.
 
 ## Flow
 
