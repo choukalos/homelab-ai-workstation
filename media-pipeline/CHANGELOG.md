@@ -1,5 +1,15 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Audiobook resume hardening regression coverage (test-only)
+
+Added synthetic coverage for missing and corrupt chapter audio during resume,
+transient TTS retry success, and retry exhaustion stopping later chapters. The
+tests verify selective regeneration without duplicate narration and no final
+M4B after exhausted retries. All four cases passed; the full audiobook suites
+passed **74 tests plus 18 subtests**. No production code fix was needed, so no
+Matrix fix proposal was created. This is test-only; no deployment or Thor change
+is included.
+
 ## 2026-12-23 — Audiobook interrupted-chapter resume regression (test-only)
 
 Added `test_flow_resumes_only_missing_chapters_after_mid_book_failure` to

@@ -104,6 +104,11 @@ def payload(source, **kw):
             "max_chars": 100, "retries": 0, "ocr": True, **kw}
 
 
+def narrated_text(args, run):
+    text_path = host_path(args[args.index("--text-file") + 1], run)
+    return text_path.read_text(encoding="utf-8")
+
+
 def test_flow_builds_chaptered_m4b_and_resumes(dirs):
     run, jobs, _ = dirs
     source = jobs / "input-source.epub"
@@ -196,6 +201,123 @@ def test_flow_resumes_only_missing_chapters_after_mid_book_failure(dirs):
     assert sum("Second synthetic chapter." in text for text in attempts) == 2
     assert sum("Third synthetic chapter." in text for text in attempts) == 1
     assert Path(second["audiobook"]).is_file()
+
+
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_flow_resume_regenerates_only_missing_or_corrupt_chapter_audio(dirs, damage):
+    run, jobs, _ = dirs
+    source = jobs / f"input-{damage}.epub"
+    make_epub(source, third=True)
+    old_id = f"old-{damage}-12345"
+    new_id = f"new-{damage}-12345"
+    (jobs / old_id).mkdir()
+    (jobs / new_id).mkdir()
+    job_record(old_id)
+    job_record(new_id)
+    calls = []
+
+    with install_fakes(run, calls):
+        first = server.flow_audiobook(payload(source, retries=0), old_id)
+        assert first["chapters"] == 3
+        assert len(calls) == 3
+        server.JOBS[old_id]["status"] = "done"
+        damaged_audio = jobs / old_id / "audio" / "chapter_0002.wav"
+        if damage == "missing":
+            damaged_audio.unlink()
+        else:
+            damaged_audio.write_bytes(b"corrupt")
+
+        second = server.flow_audiobook(
+            {"resume_job_id": old_id, "retries": 0}, new_id)
+
+    assert second["resumed_chapters"] == 2
+    assert second["chapter_markers"] == 3
+    assert len(calls) == 4
+    texts = [narrated_text(args, run) for args in calls]
+    assert sum("First synthetic chapter." in text for text in texts) == 1
+    assert sum("Second synthetic chapter." in text for text in texts) == 2
+    assert sum("Third synthetic chapter." in text for text in texts) == 1
+    assert "Second synthetic chapter." in narrated_text(calls[-1], run)
+    manifest = json.loads(Path(second["manifest"]).read_text())
+    assert [chapter["status"] for chapter in manifest["chapters"]] == ["done"] * 3
+    assert Path(second["audiobook"]).is_file()
+
+
+def test_flow_retries_only_failed_chapter_until_success(dirs):
+    run, jobs, _ = dirs
+    source = jobs / "retry-success.epub"
+    make_epub(source, third=True)
+    jid = "retry-success-12345"
+    (jobs / jid).mkdir()
+    job_record(jid)
+    calls = []
+    attempts = []
+    failed = False
+
+    with install_fakes(run, calls):
+        real_worker = server.run_worker
+
+        def fail_second_chapter_once(_name, args, timeout=0):
+            nonlocal failed
+            text = narrated_text(args, run)
+            attempts.append(text)
+            if "Second synthetic chapter." in text and not failed:
+                failed = True
+                raise RuntimeError("simulated transient TTS failure")
+            return real_worker(_name, args, timeout=timeout)
+
+        with (
+            patch.object(server, "run_worker", side_effect=fail_second_chapter_once),
+            patch.object(server.time, "sleep", return_value=None),
+        ):
+            result = server.flow_audiobook(payload(source, retries=1), jid)
+
+    assert failed
+    assert result["resumed_chapters"] == 0
+    assert result["chapter_markers"] == 3
+    assert len(attempts) == 4
+    assert len(calls) == 3
+    assert sum("First synthetic chapter." in text for text in attempts) == 1
+    assert sum("Second synthetic chapter." in text for text in attempts) == 2
+    assert sum("Third synthetic chapter." in text for text in attempts) == 1
+    manifest = json.loads(Path(result["manifest"]).read_text())
+    assert manifest["chapters"][1]["status"] == "done"
+    assert manifest["chapters"][1]["attempts"] == 2
+    assert manifest["chapters"][1]["error"] is None
+
+
+def test_flow_retry_exhaustion_stops_before_later_chapters(dirs):
+    run, jobs, _ = dirs
+    source = jobs / "retry-exhausted.epub"
+    make_epub(source)
+    jid = "retry-exhausted-12345"
+    (jobs / jid).mkdir()
+    job_record(jid)
+    calls = []
+    attempts = []
+
+    with install_fakes(run, calls):
+        def fail_first_chapter(_name, args, timeout=0):
+            attempts.append(narrated_text(args, run))
+            raise RuntimeError("simulated persistent TTS failure")
+
+        with (
+            patch.object(server, "run_worker", side_effect=fail_first_chapter),
+            patch.object(server.time, "sleep", return_value=None),
+        ):
+            with pytest.raises(RuntimeError, match="chapter 1/2 failed after 3 attempt"):
+                server.flow_audiobook(payload(source, retries=2), jid)
+
+    assert len(attempts) == 3
+    assert all("First synthetic chapter." in text for text in attempts)
+    assert not calls
+    manifest = json.loads((jobs / jid / "manifest.json").read_text())
+    assert manifest["chapters"][0]["status"] == "error"
+    assert manifest["chapters"][0]["attempts"] == 3
+    assert manifest["chapters"][1]["status"] == "pending"
+    assert manifest["chapters"][1]["attempts"] == 0
+    assert not (jobs / jid / "audiobook.m4b").exists()
+    assert not list((jobs / jid).glob(".audiobook-*.partial.m4b"))
 
 
 def test_flow_rejects_native_style_without_a_provider_adapter(dirs):

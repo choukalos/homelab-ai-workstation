@@ -1,6 +1,6 @@
 # Book-to-audiobook pipeline
 
-**Status:** additive Matrix media-pipeline flow, implemented 2026-12-22; OCR runtime/fallback changes were deployed and verified with a live synthetic scanned PDF on 2026-12-23; synthetic interrupted multi-chapter resume regression coverage was added on 2026-12-23 (test-only), while live Matrix multi-chapter validation, authorized real-book validation, and the Thor/laptop integration remain pending.
+**Status:** additive Matrix media-pipeline flow, implemented 2026-12-22; OCR runtime/fallback changes were deployed and verified with a live synthetic scanned PDF on 2026-12-23; synthetic interrupted multi-chapter resume and retry hardening coverage was added on 2026-12-23 (test-only), while live Matrix multi-chapter validation, authorized real-book validation, and the Thor/laptop integration remain pending.
 **Related:** `docs/matrix_media_pipeline_api.md` and
 `docs/thor_audiobook_handoff.md`. The target flow is laptop upload → Thor MCP →
 Matrix rendering → M4B returned to the laptop. `docs/audiobook_laptop_scaffold.md`
@@ -235,6 +235,9 @@ multi-chapter validation.
   to `media-pipeline/test_audiobook_flow.py`. Its synthetic three-chapter EPUB
   and mocked TTS/ffmpeg/ffprobe verify selective chapter reuse, retry, and
   final chapter markers without duplicating narration.
+- [x] Added synthetic missing/corrupt chapter-audio resume, transient retry
+  success, and retry-exhaustion coverage. All four cases passed with mocked
+  TTS/ffmpeg/ffprobe; no production fix was needed.
 - [ ] **Matrix:** run the new regression test in the Matrix media-pipeline
   environment and record a live synthetic three-chapter interruption/resume
   result. This is a Matrix validation item, not a Thor dependency, and it does
