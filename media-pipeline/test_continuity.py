@@ -54,7 +54,7 @@ def test_plan_composes_prompts_and_handoffs_without_mutating_input():
     assert second["handoff"]["conditioning"] == "flf2v"
     assert second["handoff"]["previous_window_id"] == "window_001"
     assert second["handoff"]["previous_video"] is None
-    assert second["handoff"]["extract_frame"] == {"source": None, "positions": ["last"]}
+    assert second["handoff"]["extract_frame"] == {"source": None, "frame": 80}
     assert second["handoff"]["expected_last_frame_index"] == 80
     assert third["handoff"]["conditioning"] == "last-frame-i2v"
     assert second["timeline"]["start_frame"] == 81
@@ -132,7 +132,7 @@ def test_reconcile_tracks_jobs_and_only_done_handoffs():
     assert [w["status"] for w in result["windows"]] == ["done", "running", "error"]
     assert result["windows"][0]["video"] == "/jobs/a.mp4"
     assert result["windows"][1]["handoff"]["previous_video"] == "/jobs/a.mp4"
-    assert result["windows"][1]["handoff"]["extract_frame"]["source"] == "/jobs/a.mp4"
+    assert result["windows"][1]["handoff"]["extract_frame"] == {"source": "/jobs/a.mp4", "frame": 80}
     assert result["windows"][2]["handoff"]["previous_video"] is None
     assert "no video output" in result["windows"][2]["error"]
 
@@ -176,6 +176,8 @@ def test_qc_plan_derives_raw_frame_and_montage_instructions():
     qc = result["qc"]
     assert len(qc["windows"]) == 3
     assert len(qc["seams"]) == 2
+    assert [w["generated_frames"] for w in qc["windows"]] == [81, 81, 81]
+    assert [w["expected_output_frames"] for w in qc["windows"]] == [81, 80, 80]
     for window in qc["windows"]:
         assert window["extract_frame"] == {
             "source": None, "positions": ["first", "middle", "last"],

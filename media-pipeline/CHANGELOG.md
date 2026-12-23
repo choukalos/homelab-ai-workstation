@@ -1,5 +1,17 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Fast-video continuity Phase 1A contract review fixes
+
+Static review found and fixed two contract issues: continuity handoffs now use
+exact zero-based `frame: frames - 1` extraction instead of time-based
+`positions: ["last"]`, and QC window metadata now distinguishes raw
+`generated_frames` from post-trim `expected_output_frames`. Added regression
+assertions for both behaviors and updated the Phase 1A contract documentation.
+No render, HTTP endpoint, Thor change, merge, push, or deployment is included.
+
+Verification: **15 Phase 1A tests passed**; full media-pipeline suite passed
+**145 tests plus 18 subtests**.
+
 ## 2026-12-23 — Fast-video continuity Phase 1A baseline audit (read-only)
 
 Recorded the Matrix health/job-ledger reconciliation in the Phase 1A design.

@@ -333,7 +333,7 @@ def plan_manifest(manifest: dict) -> dict:
             "start_keyframe": start_asset,
             "end_keyframe": end_asset,
             "extract_frame": None if previous is None else {
-                "source": previous_video, "positions": ["last"],
+                "source": previous_video, "frame": frames - 1,
             },
             "expected_last_frame_index": frames - 1 if previous is not None else None,
             "conditioning": conditioning,
@@ -380,7 +380,8 @@ def plan_qc(manifest: dict) -> dict:
         video = window.get("video") if window.get("status") == "done" else None
         qc_windows.append({
             "window_id": window["id"],
-            "expected_frames": window["output_frames"],
+            "generated_frames": frames,
+            "expected_output_frames": window["output_frames"],
             "expected_fps": result["fps"],
             "extract_frame": {
                 "source": video,

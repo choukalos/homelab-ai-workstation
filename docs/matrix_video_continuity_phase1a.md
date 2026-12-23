@@ -85,9 +85,9 @@ current API does not support either.
 
 For windows after the first, the handoff records the previous video/window IDs,
 expected last-frame extraction, and an optional end keyframe. `extract_frame`
-contains `positions: ["last"]` and its `source` is the previous video only when
-that predecessor is done; otherwise the source is `null` and the flow must wait.
-The existing `/extract_frame` can produce a last-frame PNG; the future flow must
+contains exact zero-based `frame: frames - 1` and its `source` is the previous
+video only when that predecessor is done; otherwise the source is `null` and the
+flow must wait. The existing `/extract_frame` can produce that indexed PNG; the future flow must
 place it in the approved job/source area and pass that path as the next window's
 `keyframe`. An `end_keyframe` uses the existing Wan FLF2V path. Neither path is
 a latent join or a guarantee of a seamless boundary.
@@ -97,8 +97,10 @@ payloads, exact boundary-frame instructions, and final-review metadata. Window
 videos use zero-based raw frame indices: the previous boundary is local frame
 `frames - 1`; the later window's generated first frame is local frame `0`, and
 duplicate removal leaves local frame `overlap_frames` as its first retained
-frame. A null `source` means that artifact is not done and the future flow must
-wait. These are instructions only, not rendered seam or visual-QC results.
+frame. QC window metadata distinguishes `generated_frames` (the raw video) from
+`expected_output_frames` (after duplicate removal). A null `source` means that
+artifact is not done and the future flow must wait. These are instructions only,
+not rendered seam or visual-QC results.
 
 ## 5. Data model
 
