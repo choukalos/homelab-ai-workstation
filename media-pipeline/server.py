@@ -2357,6 +2357,10 @@ def flow_assemble(payload: dict, jid: str):
                     window_s = max(0.0, _probe_duration_s(sp_host) - in_s)
                 if abs(window_s - req_s) <= DURATION_TOL_S:
                     applied, held_s, trimmed_s = "none", None, None
+                    # `out` still defines the source window when duration
+                    # matches it; omitting -t here would return the whole clip.
+                    if spec["out"] is not None:
+                        cmd += ["-t", f"{window_s:.3f}"]
                 elif req_s > window_s:
                     # Hold the last frame for the shortfall (the
                     # production-proven tpad=stop_mode=clone fix-forward).

@@ -189,6 +189,40 @@ def test_frame_range_validation_and_ffmpeg_filter(tmp_path, monkeypatch):
     assert result["video"].endswith("final.mp4")
 
 
+def test_legacy_out_duration_equal_still_applies_source_trim(tmp_path, monkeypatch):
+    import server
+
+    job_dir = tmp_path / "media_jobs"
+    job_dir.mkdir()
+    jid = "legacy-trim-test"
+    (job_dir / jid).mkdir()
+    source = job_dir / "source.mp4"
+    source.write_bytes(b"synthetic-video")
+    monkeypatch.setattr(server, "JOB_DIR", job_dir)
+    monkeypatch.setattr(server, "RUN_DIR", tmp_path)
+    monkeypatch.setattr(server, "to_container", lambda p: str(p))
+    monkeypatch.setattr(server, "to_container_any", lambda p: str(p))
+    monkeypatch.setattr(server, "_is_video", lambda p: True)
+    monkeypatch.setattr(server, "JOBS", {jid: {}})
+    commands = []
+
+    def ffmpeg(args, timeout=1800):
+        commands.append(list(args))
+        Path(args[-1]).write_bytes(b"synthetic-output")
+
+    monkeypatch.setattr(server, "run_ffmpeg", ffmpeg)
+    result = server.flow_assemble({
+        "shots": [{"path": str(source), "in": 0, "out": 1, "duration": 1}],
+        "width": 832, "height": 480, "fps": 16,
+    }, jid)
+
+    normalize = commands[0]
+    assert normalize[normalize.index("-t") + 1] == "1.000"
+    assert result["duration_adjustments"] == [{
+        "shot": 0, "natural_s": 1.0, "requested_s": 1.0, "applied": "none",
+    }]
+
+
 def test_frame_range_cannot_be_combined_with_time_trim(tmp_path, monkeypatch):
     import server
 
