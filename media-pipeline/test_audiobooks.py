@@ -241,6 +241,46 @@ class AudiobookIngestionTests(unittest.TestCase):
                          ["Page 1", "Page 2"])
         ocr.assert_called_once()
 
+    def test_pdf_ocr_falls_back_when_pypdf_image_decode_fails(self):
+        class BadImage:
+            @property
+            def data(self):
+                raise ImportError("simulated missing image decoder")
+
+        class Page:
+            images = [BadImage()]
+
+            def get(self, key):
+                if key == "/Resources":
+                    return {"/XObject": {"Im1": object()}}
+                return {}
+
+        class Reader:
+            pages = [Page()]
+
+        source = self.root / "scanned.pdf"
+        source.write_bytes(b"%PDF synthetic scanned page")
+        work = self.root / "ocr-work"
+        work.mkdir()
+        calls = []
+
+        def run_tool(args, timeout=300):
+            calls.append(args)
+            if args[0] == "pdftoppm":
+                Path(args[-1]).with_suffix(".png").write_bytes(b"rendered page")
+                return ab.subprocess.CompletedProcess(args, 0, b"", b"")
+            if args[0] == "tesseract":
+                return ab.subprocess.CompletedProcess(
+                    args, 0, b"Scanned fallback text", b"")
+            raise AssertionError(args)
+
+        with patch.object(ab, "_tool", side_effect=lambda name: name), \
+             patch.object(ab, "_run_tool", side_effect=run_tool):
+            pages = ab._ocr_pdf(source, Reader(), work, [""])
+        self.assertEqual(pages, ["Scanned fallback text"])
+        self.assertTrue(any(call[0] == "pdftoppm" for call in calls))
+        self.assertTrue(any(call[0] == "tesseract" for call in calls))
+
     def test_pdf_short_title_and_blank_pages_do_not_trigger_ocr(self):
         class BlankPage:
             images = []

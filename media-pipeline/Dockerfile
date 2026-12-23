@@ -24,6 +24,10 @@ RUN apt-get update \
     # Films B1: rsync for the append-only NAS project mirror (df ships with
     # slim's coreutils/util-linux; used for the CIFS mount probe).
     && apt-get install -y --no-install-recommends rsync \
+    # Audiobook PDF text extraction and scanned-page OCR. Poppler supplies
+    # both pdftotext (fallback) and pdftoppm (image rendering fallback).
+    && apt-get install -y --no-install-recommends \
+       tesseract-ocr tesseract-ocr-eng poppler-utils \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
