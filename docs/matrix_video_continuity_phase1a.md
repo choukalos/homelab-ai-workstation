@@ -1,0 +1,158 @@
+# Matrix fast-video continuity — Phase 1A architecture
+
+- Status: draft — task-branch implementation only; not deployed
+- Date: 2026-12-23
+- Spec: `media_enhancement_todo.md`, Phase 1A (local planning source)
+- Supersedes: none
+
+## 1. Context & goals
+
+Matrix already has independent-shot `/shots` flows for `ltxv2b`, `wan14b`, and
+`wan14b_fast`, plus `/extract_frame`, `/assemble`, `/qc_montage`, and `/polish`.
+The running container contains the fast Wan graphs. What it does not have is a
+continuity manifest or orchestration for chaining short windows into a longer,
+smoother shot. Phase 1A defines and tests that contract without rendering.
+
+Goals:
+- Validate a versioned, bounded continuity manifest.
+- Produce deterministic per-window prompts, frame/timeline math, and handoff
+  instructions using the existing shot-model defaults.
+- Reconcile job status and invalidate a window plus all downstream windows when
+  a boundary or other dependency changes.
+- Leave a documented contract ready for a later rendering flow.
+
+Non-goals:
+- No GPU render, model change, new inference backend, H3/Tela/AnyFlow integration,
+  latent-video conditioning, or claim of a seamless join.
+- No new HTTP endpoint, queue, service, Thor tool, or audiobook change.
+- No deployment until the separate Thor audiobook-tooling gate is satisfied.
+
+## 2. Component diagram
+
+```text
+[LAN] Matrix caller / future internal flow
+                    |
+                    v
+          continuity.py (pure validation/planning)
+                    |
+                    v
+          versioned manifest + derived window plans
+                    |
+                    v
+          future Matrix rendering flow (not in 1A)
+                    |
+                    +--> existing /shots (+ optional end_keyframe)
+                    +--> existing /extract_frame (last-frame handoff)
+                    +--> existing /assemble
+                    +--> existing /qc_montage
+                    +--> existing /polish (optional, later phase)
+
+Thor audiobook MCP tools and skills: separate workstream; no dependency here.
+Public network: none. Matrix port 8189 remains LAN-only.
+```
+
+## 3. Data flow
+
+An untrusted brief or manifest is validated at the pure-module boundary before
+any future job submission. The planner returns a deep copy; it does not mutate
+the caller's object or perform file, network, Docker, ffmpeg, or GPU I/O.
+Derived prompts and handoff instructions remain data until a later flow resolves
+and validates the referenced assets. Job records are supplied to the reconciliation
+function as data, not fetched by this module.
+
+```text
+untrusted manifest/brief
+  --validate/types/bounds--> trusted normalized manifest
+  --deterministic planning--> prompts + frame math + handoff specs
+  --future job execution--> existing Matrix tools and durable job artifacts
+```
+
+## 4. Interfaces/contracts
+
+| Interface | Shape | Auth | Error contract | New/changed |
+|-----------|-------|------|----------------|-------------|
+| `continuity.create_manifest(...)` | Brief fields plus window dictionaries | Internal Python only | `ContinuityError` for invalid input | new |
+| `continuity.validate_manifest(...)` | Manifest dict | Internal Python only | `ContinuityError`; no I/O | new |
+| `continuity.plan_manifest(...)` | Validated manifest | Internal Python only | `ContinuityError`; returns derived deep copy | new |
+| `continuity.reconcile_manifest(...)` | Manifest plus job-record mapping | Internal Python only | Invalid records become explicit window errors; stale downstream done windows are invalidated | new |
+| `continuity.invalidate_from(...)` | Manifest plus 1-based window index/reason | Internal Python only | `ContinuityError` for bad index/reason | new |
+
+No existing HTTP interface changes in Phase 1A. A future rendering flow will map
+internal handoff data to the existing multipart `/shots` and JSON tool contracts;
+it will not pass a previous video or latent tensor to `/shots`, because the
+current API does not support either.
+
+For windows after the first, the handoff records the previous video/window IDs,
+expected last-frame extraction, and an optional end keyframe. `extract_frame`
+contains `positions: ["last"]` and its `source` is the previous video only when
+that predecessor is done; otherwise the source is `null` and the flow must wait.
+The existing `/extract_frame` can produce a last-frame PNG; the future flow must
+place it in the approved job/source area and pass that path as the next window's
+`keyframe`. An `end_keyframe` uses the existing Wan FLF2V path. Neither path is
+a latent join or a guarantee of a seamless boundary.
+
+## 5. Data model
+
+The manifest uses `schema_version: 1` and contains:
+
+- Scene/global fields: `scene_id`, `subject`, `model`, `width`, `height`, `fps`,
+  `frames`, `seed`, `reference_keyframe`, `overlap_frames`, and `boundary_mode`.
+- Optional polish settings: `polish` with enablement and the existing polish
+  controls; disabled is the default.
+- A non-empty, bounded `windows` list. Each window has a stable `id`, 1-based
+  `index`, `action`, `steady_hold`, optional `previous_end`, `early_objects`,
+  optional start/end keyframe references, optional `seed`, and resumable
+  `status`/`job_id`/`video` fields.
+- Derived plan fields: composed `prompt`, `shot` settings, `timeline`, output
+  frame count/duration, and `handoff` instructions. These are derived data, not
+  a second source of truth.
+
+There is no database migration and no existing manifest backfill. The first
+schema version is introduced with this branch; later incompatible changes require
+a new schema version.
+
+## 6. Tech choices with rationale
+
+| Choice | Why | Alternatives considered | Why rejected |
+|--------|-----|-------------------------|--------------|
+| Pure standard-library planner plus the existing workflow defaults | Deterministic, testable without GPU/Docker, and avoids model-default drift | New service or endpoint | Adds deployment and trust-boundary work before the contract is proven |
+| Dictionary manifest with explicit schema version | Matches existing manifest/job patterns and is easy to inspect | Database or class-based model | No second consumer or query need yet |
+| Last-frame extraction plus optional FLF2V end keyframe | Uses capabilities that actually exist | Previous-video/latent conditioning | Current `/shots` cannot accept it |
+| Duplicate-boundary removal math | Matches the enhancement file's arithmetic example | Assumed latent overlap or automatic crossfade | Would claim an unimplemented join |
+
+## 7. Constraints & trade-offs
+
+- This branch does not deploy or alter the running Matrix container.
+- The planner does not prove visual quality; Phase 1B requires rendered seam/QC
+  review and Chuck's approval before scaling.
+- No previous-video/latent conditioning is claimed. The handoff is explicit about
+  extracting the previous last frame and using FLF2V only when an end keyframe is
+  supplied.
+- The planner adds deterministic bookkeeping complexity but avoids a second queue
+  and preserves existing `/shots` defaults and behavior.
+- Matrix remains LAN-only; no public surface or NAS/source-collection write is
+  introduced.
+
+## 8. ADRs
+
+### ADR-1 — Pure planner, no new endpoint
+- **Context:** Phase 1A needs a stable contract before rendering or Thor integration.
+- **Decision:** implement internal pure functions and tests only.
+- **Alternatives:** add a dry-run HTTP route or asynchronous continuity flow.
+- **Consequences:** easier validation and lower risk, but no user-facing endpoint yet.
+
+### ADR-2 — Explicit last-frame/FLF2V handoff
+- **Context:** the Reddit technique describes overlapping windows, but Matrix's
+  current shot API has no previous-video/latent input.
+- **Decision:** record last-frame extraction and optional end-keyframe instructions.
+- **Alternatives:** assume latent overlap or add a new backend.
+- **Consequences:** honest capability boundary; rendered seam testing remains required.
+
+## 9. Rollout plan
+
+1. Commit and test this branch without merging or deploying.
+2. Review the manifest contract and deterministic tests with Chuck.
+3. Separately approve Phase 1B rendering after the Thor audiobook-tooling gate is
+   in a good spot; use a two-window Wan-fast sample and seam/QC review.
+4. Rollback is simply not merging this branch; no migration or live-state cleanup
+   is required. Any later deployment gets its own health/log watch and approval.

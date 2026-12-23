@@ -1,5 +1,21 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-23 — Fast-video continuity Phase 1A planner (not deployed)
+
+Added `continuity.py`, a pure deterministic planner for versioned continuity
+manifests. It validates model-specific frame/dimension rules, composes repeated
+identity and previous-end/action/hold prompts, calculates overlap/timeline math,
+and derives last-frame/FLF2V handoff instructions. Reconciliation tracks job
+state, rejects missing done outputs, and invalidates stale downstream windows;
+explicit dependency invalidation resets a window and all later consumers.
+No HTTP endpoint, queue, rendering, model change, Thor change, or deployment is
+included. The nine-window arithmetic example produces 721 frames / 45.0625 s at
+81 frames per window, 16 fps, and one duplicate boundary frame removed.
+
+Verification: **12 Phase 1A tests passed**; the full media-pipeline test suite
+passed **142 tests plus 18 subtests**. Deployment remains gated on the separate
+Thor audiobook-tooling readiness review.
+
 ## 2026-12-23 — Audiobook resume hardening regression coverage (test-only)
 
 Added synthetic coverage for missing and corrupt chapter audio during resume,
