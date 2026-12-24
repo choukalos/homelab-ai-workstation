@@ -1,9 +1,10 @@
 # Matrix native motion tests and deterministic motion QC
 
-**Status: implemented on `task/motion-qc-native-20261224`; branch-only, not deployed.**
-The live Matrix service still has continuity prompt contract v3. This document
-describes the implemented source changes; it does not claim that `/motion_qc` or
-prompt contract v4 is live.
+**Status: merged to `main`; image built, but the live targeted recreate is pending.**
+Audiobook job `7d7cd34f2e09` is active, so the running Matrix container was not
+interrupted. The live service still has continuity prompt contract v3 until that
+recreate and verification complete; this document does not claim that `/motion_qc`
+or prompt contract v4 is live yet.
 
 ## What changed
 
@@ -123,5 +124,6 @@ The isolated media-pipeline suite passed **197 tests plus 18 subtests**, includi
 **67 focused continuity/motion tests**. Tests cover native defaults, FLF2V
 metadata, prompt constraints, option validation, steady motion, reversal,
 static/inconclusive results, even frame sampling, bounded rasters, source-path
-confinement, request caps, report persistence, and QC-only resume behavior. No
-GPU render, Matrix rebuild/restart, Thor change, or public deployment was performed.
+confinement, request caps, report persistence, and QC-only resume behavior. The
+targeted image build completed; no GPU render, container restart, Thor change,
+or public deployment was performed. Live recreate remains pending the active job.
