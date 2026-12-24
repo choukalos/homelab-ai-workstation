@@ -144,10 +144,9 @@ failure; the assembled artifact must be preserved.
 
 The failed motion jobs could not create PNG frames in the nested
 `motion_frames` directory: the orchestrator created it with orchestrator
-ownership, while ffmpeg runs as the ComfyUI user. Task branch
-`task/motion-qc-reliability-20261224` commit `c06e973` routes that directory
-through the confined writable-media helper, preserving symlink/root checks and
-the existing ComfyUI write-permission pattern. The full isolated suite passes
+ownership, while ffmpeg runs as the ComfyUI user. Commit `c06e973` (now on `main`) routes that directory through the confined
+writable-media helper, preserving symlink/root checks and the existing
+ComfyUI write-permission pattern. The full isolated suite passes
 **197 tests plus 18 subtests**, including the new writability regression
 assertion. The fix is **not deployed**; no new render was submitted for this
 diagnosis.
