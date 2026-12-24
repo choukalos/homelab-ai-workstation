@@ -11,14 +11,15 @@
 - A read-only Thor gateway tools/list check found `media_continuity` with the
   fields `manifest`, `resume_job_id`, `retries`, `run_qc`, `client`, and
   `non_blocking`.
-- The same check did **not** find `media_motion_qc`. Do not tell Thor to call
-  that tool until a thin wrapper is implemented and deployed.
+- A later authenticated check found `media_motion_qc`; the wrapper is live and
+  was used for the existing-video QC verification on 2026-12-24.
 - The Matrix motion implementation is merged to `main` and deployed on
   2026-12-24. The recreated `media_pipeline` reports prompt contract v4, the
   `motion-qc` feature, and `/motion_qc`; source/container hashes matched for the
   continuity and motion-QC files. Audiobook job `7d7cd34f2e09` was interrupted
   with Chuck's authorization and resumed as `7fafecefb0a1`. Live route/health
-  verification is complete; real-video motion analysis remains separate QA.
+  verification is complete. Existing-video motion analysis and the permission-fix
+  recovery are live-verified; visual review remains pending.
 
 ## Thor cutover checks
 
@@ -96,12 +97,13 @@ first; do not put private manifests, prompts, or book text in chat or logs.
 ## Already-assembled MP4s
 
 For a non-continuity draft or production MP4, Matrix exposes `POST /motion_qc`
-after deployment, but Thor currently has no `media_motion_qc` wrapper. A thin
-wrapper must call that endpoint through the existing authenticated
-`MediaPipelineClient` path, preserve job-ID polling, and return safe validation
-errors without raw manifests or upstream bodies. Do not bypass Thor with a
-laptop-local Matrix connection. This wrapper and its live cutover are separate
-follow-up work.
+and Thor's authenticated `media_motion_qc` wrapper is available. The wrapper
+calls that endpoint through the existing `MediaPipelineClient` path, preserves
+job-ID polling, and returns safe validation errors without raw manifests or
+upstream bodies. Do not bypass Thor with a laptop-local Matrix connection. The
+2026-12-24 live check (`bcf62fd95368`) completed real-video frame sampling; its
+`motion_status=failed` is diagnostic only and `visual_review` remains
+`pending_visual_review`.
 
 ## Rollback and safety
 

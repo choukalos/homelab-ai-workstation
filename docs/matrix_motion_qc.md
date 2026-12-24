@@ -1,12 +1,13 @@
 # Matrix native motion tests and deterministic motion QC
 
-**Status: deployed and live-verified on 2026-12-24; merged to `main`.**
-After Chuck authorized interruption of audiobook job `7d7cd34f2e09`, only
-`media_pipeline` was recreated. The live service reports prompt contract v4,
-the `motion-qc` feature, and `/motion_qc`; source/container hashes matched for
-the continuity and motion-QC files. Audiobook recovery is running as
-`7fafecefb0a1`. Live route/health verification is complete; real-video motion
-analysis remains pending.
+**Status: deployed and live-verified on 2026-12-24; permission fix included.**
+The targeted `media_pipeline` rebuild/recreate is complete. The live service
+reports prompt contract v4, the `motion-qc` feature, and `/motion_qc`; the
+running container's `server.py` hash matches the checkout. Standalone QC job
+`bcf62fd95368` analyzed the existing assembled MP4 and wrote 97 frames;
+continuity resume `f3ebf2dac1a7` reused all six windows and the assembly and
+passed technical QC. Its motion result is `failed` (diagnostic only), and
+`visual_review` remains `pending_visual_review`; no visual approval is claimed.
 
 ## What changed
 
@@ -99,10 +100,11 @@ the render execution fingerprint.
 
 **For QC of an existing MP4: yes, by design.** `/motion_qc` accepts a normal
 decodable draft or production video from the approved media roots and does not
-require a new render. The endpoint is deployed and its live route is verified;
-server-side ffmpeg sampling is still covered by mocked tests, and real-video
-execution remains pending. The deterministic analyzer was also exercised against
-the already archived 161-frame continuity video using its extracted frames.
+require a new render. The endpoint is deployed and its live route is verified.
+On 2026-12-24, standalone job `bcf62fd95368` completed real-video frame sampling
+and report generation for `media_jobs/6cf95eb9a605/final.mp4` (97 frames
+analyzed). The deterministic analyzer was also exercised against the already
+archived 161-frame continuity video using its extracted frames.
 
 **For automatic continuity behavior: only the continuity flow gets it
 automatically.** Ordinary `/shots`, `/assemble`, draft, and production jobs do
@@ -114,8 +116,10 @@ convenience, not a change to ordinary shot rendering.
 object-pop, cut, camera, or aesthetic review. Camera movement and background
 change can make the fallback inconclusive, and template tracking needs a useful
 region. A tight region, optical-flow/tracker improvements, or a separate visual
-review may still be needed. Thor/MCP wrappers, production call sites/UI, and
-real-video QA remain separate work; Matrix deployment is complete.
+review may still be needed. The authenticated Thor `media_motion_qc` path was
+used for the live check; production call sites/UI and human visual QA remain
+separate work. Matrix deployment is complete, but this sample is not visually
+approved.
 
 No additional GPU render is needed just to analyze an existing video. Submitting
 a new native-length continuity render still requires the normal render approval.
@@ -127,11 +131,11 @@ The isolated media-pipeline suite passed **197 tests plus 18 subtests**, includi
 metadata, prompt constraints, option validation, steady motion, reversal,
 static/inconclusive results, even frame sampling, bounded rasters, source-path
 confinement, request caps, report persistence, and QC-only resume behavior. The
-targeted image build and `media_pipeline` recreate completed after the authorized
-interruption; no additional GPU render, Thor change, or public deployment was
-performed. The live health/route and source-hash checks passed. The later paper-airplane
-attempt and the branch-only permission fix are recorded below; the fix has not
-been deployed or live-verified.
+targeted image build and `media_pipeline` recreate completed with the queue
+idle; no additional GPU render, Thor code change, public deployment, ComfyUI
+restart, or whole-stack restart was performed. The live health/route and
+source/container hash checks passed. The permission fix and the no-render
+paper-airplane recovery are recorded below.
 
 ## Follow-up — paper-airplane E2E and permission fix (2026-12-24)
 
@@ -144,17 +148,21 @@ failure; the assembled artifact must be preserved.
 
 The failed motion jobs could not create PNG frames in the nested
 `motion_frames` directory: the orchestrator created it with orchestrator
-ownership, while ffmpeg runs as the ComfyUI user. Commit `c06e973` (now on `main`) routes that directory through the confined
-writable-media helper, preserving symlink/root checks and the existing
-ComfyUI write-permission pattern. The full isolated suite passes
-**197 tests plus 18 subtests**, including the new writability regression
-assertion. The fix is **not deployed**; no new render was submitted for this
-diagnosis.
+ownership, while ffmpeg runs as the ComfyUI user. Commit `c06e973` routes that
+directory through the confined writable-media helper, preserving symlink/root
+checks and the existing ComfyUI write-permission pattern. The full isolated
+suite passes **197 tests plus 18 subtests**, including the new writability
+regression assertion. The fix was deployed with a targeted `media_pipeline`
+rebuild after the queue was confirmed idle; no new render was submitted.
 
-After separate deployment authorization, the next checks are standalone motion
-QC on the existing assembled MP4 and resume of parent `01aa331516ff` so the
-completed windows/assembly are reused and QC is rerun. Visual QC of the
-paper-airplane sample failed review (abrupt framing/background changes, airplane
-size/silhouette changes, possible object pop, and cuts); publication remains
-blocked pending owner approval. A further render or fight/action sequence needs
-separate explicit approval.
+Standalone QC `bcf62fd95368` completed and wrote 97 frames. Resume
+`f3ebf2dac1a7` of parent `01aa331516ff` reused all six completed windows and the
+assembly, passed technical QC, and reran motion QC as child `e6d9ee489287`.
+That diagnostic report completed with `motion_status=failed` (97 frames,
+`direction_score=0.0068`, `reverse_fraction=0.4787`); it is not a motion or
+visual pass. The original assembled MP4 is preserved. The earlier visual review
+flagged abrupt framing/background changes, airplane size/silhouette changes,
+possible object pop, and cuts; publication remains blocked pending owner
+approval. A further render or fight/action sequence needs separate explicit
+approval. The later automated raw-video vision attempt did not complete within
+the MCP timeout, so it does not provide a visual pass.

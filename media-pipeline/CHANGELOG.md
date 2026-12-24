@@ -1,5 +1,24 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-24 — motion QC frame-directory permission fix deployed
+
+Commit `c06e973` routes the nested `motion_frames` directory through the
+confined writable-media helper so ComfyUI's ffmpeg user can write sampled PNGs.
+The isolated suite passed **197 tests plus 18 subtests**; the focused
+motion/continuity/audiobook run passed **119 tests plus 4 subtests**. After an
+idle-queue check, only `media_pipeline` was rebuilt/recreated. Live health and
+source/container hashes matched.
+
+No-render verification used the existing assembled MP4: standalone job
+`bcf62fd95368` completed with 97 analyzed frames, and continuity resume
+`f3ebf2dac1a7` reused six windows and the assembly with technical QC passed.
+The resumed motion child `e6d9ee489287` completed but returned diagnostic
+`motion_status=failed`; `visual_review` remains `pending_visual_review`. The
+original `media_jobs/6cf95eb9a605/final.mp4` is preserved. No new GPU render,
+publication, ComfyUI restart, or whole-stack restart was performed. Automated
+raw-video visual review did not finish within the MCP timeout and is not a
+visual pass.
+
 ## 2026-12-24 — native motion tests and deterministic QC (deployed and live-verified)
 
 Added `motion_qc.py`, generic `POST /motion_qc`, and continuity motion options.
@@ -21,7 +40,8 @@ cap. Verification: **197 media-pipeline tests plus 18 subtests passed**, includi
 audiobook job `7d7cd34f2e09`, only `media_pipeline` was recreated; resume job
 `7fafecefb0a1` is using the saved chapters. Live health, prompt v4, `/motion_qc`,
 and source/container hashes were verified. No additional GPU render, Thor change,
-or public exposure was performed. Real-video motion analysis remains pending.
+or public exposure was performed. At that point real-video motion analysis
+remained pending; the later permission-fix verification is recorded above.
 See `docs/matrix_motion_qc.md` for the API and compatibility boundary and
 `docs/thor_motion_qc_e2e_handoff.md` for the Thor QA handoff.
 
