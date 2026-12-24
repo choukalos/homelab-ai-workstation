@@ -1,5 +1,18 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-24 — single continuous motion QA failed (no code deployment)
+
+- Tested the owner-selected single continuous 161-frame Wan-fast render through
+  `/continuity` (parent `4401b50e1a10`, assembly `a6bffeaf2950`). Independent
+  `ffprobe` checks passed: 161 frames, 832×480, 16 fps, 10.0625 s.
+- Visual motion review **failed**: the triangle looped around the subject,
+  reversed direction, and changed orientation instead of moving continuously
+  rightward. Technical success is not visual approval.
+- Archived the final MP4, contact sheet, approximate trajectory metrics, and
+  manifest under `/mnt/lego-media-store/continuity/2026-12-24/single-continuous-motion-qa-4401b50e1a10/`.
+- No production code change, Matrix rebuild, Thor change, or further GPU render
+  was made. Evidence: `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
+
 ## 2026-12-23 — Continuity prompt contract v3 (deployed)
 
 Resolved a prompt-contract conflict for later windows with an explicit start

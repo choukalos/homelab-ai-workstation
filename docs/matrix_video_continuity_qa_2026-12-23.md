@@ -8,6 +8,12 @@ verified. **Visual continuity is not approved:** the inspected seam has a
 noticeable pose/position discontinuity. The final overall result is therefore
 PARTIAL, not a visual-quality pass.
 
+> **2026-12-24 addendum:** the subsequently authorized single continuous
+> 161-frame Wan-fast render (`4401b50e1a10`, assembly `a6bffeaf2950`) passed
+> technical QC but also failed visual motion review: the triangle looped and
+> reversed direction. See `matrix_video_continuity_motion_qa_2026-12-24.md`.
+> That result does not retroactively change this historical two-window report.
+
 ## Deployment and code under review
 
 - Historical task branch: `task/fast-video-continuity-1a` (now merged into `main` and deleted).
@@ -99,16 +105,19 @@ Reviewed these two representative review artifacts:
 - Final montage: `/home/chuck/data/comfyui/run/media_jobs/ba99f89e3b9b/qc_montage.png`
 
 The color-bar background is present, but the geometric subject shows a visible
-pose/position change between the previous window's last frame and the next
+motion/position change between the previous window's last frame and the next
 window's first generated frame. This is a potential object pop/motion
 discontinuity. Identity, screen direction, motion continuity, object-pop, and
 cut/fade checks therefore remain **not approved**. The manifest's technical
-`review_status` remains `pending_visual_review`; this human finding is recorded
-here rather than silently rewriting the job state.
+`review_status` remains `pending_visual_review`; this visual finding is recorded
+here rather than silently rewriting the job state. This is recorded as a visual
+review finding, not as evidence of owner approval.
 
-No additional GPU render was submitted after this finding because additional
-renders require separate approval. A corrective render/prompt or handoff design
-review is the next visual-quality step.
+At this 2026-12-23 review, no additional GPU render had been submitted because
+additional renders require separate approval. The later 2026-12-24 single
+continuous render was authorized and also failed visual motion review; a new
+corrective render/prompt or handoff design review is required before further
+GPU work.
 
 ## Static and security review record
 

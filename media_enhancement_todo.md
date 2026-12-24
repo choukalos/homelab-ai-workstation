@@ -1,9 +1,9 @@
 # Media enhancement research and phased plan
 
-**Status:** Matrix audiobook flow and OCR runtime/fallback are implemented and synthetically verified; Matrix continuity orchestration and prompt contract v3 are deployed, with technical QA passing but visual QA **PARTIAL** after a real seam discontinuity; the live Thor gateway exposes owner-scoped `media_audiobook`/`media_audiobook_upload` (46 `mcp_media` tools with required authorization), while harness source now includes a thin `media_continuity` wrapper and portable workflow whose live Thor/Skill Hub cutover remains pending; audio-pipeline testing is deferred until the combined Thor pilot; real-book and laptop round-trip validation remain pending
-**Updated:** 2026-12-23
+**Status:** Matrix audiobook flow and OCR runtime/fallback are implemented and synthetically verified; Matrix continuity orchestration and prompt contract v3 are deployed, with technical QA passing but visual continuity **FAILED / NOT APPROVED** after the two-window seam and the 2026-12-24 single continuous motion render both failed review; the live Thor gateway exposes owner-scoped `media_audiobook`/`media_audiobook_upload` (46 `mcp_media` tools with required authorization), while harness source now includes a thin `media_continuity` wrapper and portable workflow whose live Thor/Skill Hub cutover remains pending; audio-pipeline testing is deferred until the combined Thor pilot; real-book and laptop round-trip validation remain pending
+**Updated:** 2026-12-24
 **Branch:** `main` (merged at `933ac3c`; prompt v3 deployed 2026-12-23 23:00 UTC); harness continuity tooling was published at `dcb9c6f` (current GitHub `main` is authoritative); `media_enhancement_todo.md` is tracked on main
-**Authority:** Matrix OCR, the targeted synthetic continuity baseline, and the requested mainline media-pipeline deployment were approved on 2026-12-23. Additional corrective GPU renders, real-book processing, model changes, cloud TTS, and NAS permission changes still require separate approval; audio testing is deferred until the combined Thor pilot
+**Authority:** Matrix OCR, the targeted synthetic continuity baseline, and the requested mainline media-pipeline deployment were approved on 2026-12-23. The approved 2026-12-24 single continuous QA render failed visual motion review; further GPU renders, real-book processing, model changes, cloud TTS, and NAS permission changes still require separate approval; audio testing is deferred until the combined Thor pilot
 
 ## Plain-language audiobook experience (for the son)
 
@@ -25,7 +25,7 @@ This document covers two related but separate requests:
 
 Explicitly out of scope until separately approved:
 
-- Additional corrective GPU renders and Phase 1C scaling remain separately approval-gated; prompt contract v3 is deployed, but visual approval is still pending. Installing models or adding a new inference backend is not part of the current plan.
+- Further GPU renders and Phase 1C scaling remain separately approval-gated; the single continuous motion render failed visual review, so continuity is not approved. Installing models or adding a new inference backend is not part of the current plan.
 - Adding H3, Tela, ComfyUI H3 nodes, or a new video inference backend as part of this task.
 - Giving AI write access to source media folders, or changing NAS mounts/output permissions.
 - Changing the existing Thor/Matrix trust boundary, exposing Matrix port 8189 publicly, or giving the laptop direct access to Matrix.
@@ -231,7 +231,7 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 
 **Depends on:** Phase 1A.
 
-**Status:** baseline two-window render deployed; visual QA failed the seam review. Prompt contract v3 is deployed but has not been rendered; a corrective render remains approval-gated.
+**Status:** baseline two-window render deployed; visual QA failed the seam review. Prompt contract v3 was also tested with the approved 2026-12-24 single continuous 161-frame Wan-fast render; it passed technical QC but failed visual motion review. Further renders remain approval-gated. See `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
 
 - Render a simple last-frame-chaining baseline with `wan14b_fast`, then a continuity-prompt/reference-aware variant. Use fast FLF2V where the selected graph supports it; evaluate overlap/bridge using only existing ffmpeg/ComfyUI primitives.
 - Apply `/polish` deliberately and record whether it is per-window or final, including its fps change. Compare simple chaining against the continuity variant, and compare LTXV versus Wan fast on the same sample where their conditioning models permit.
@@ -379,7 +379,7 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 - [x] The baseline continuity manifest, prompt templates, frame handoff, and window-level resume are implemented and tested on Matrix; prompt contract v3 is deployed.
 - [ ] A longer shot is validated across multiple windows; the two-window/10.0625 s sample is technically assembled, but no 45-second continuity sample is claimed.
 - [ ] Previous-last-frame chaining is implemented; explicit-end-keyframe/FLF2V comparison remains pending an approved target end image.
-- [ ] Full subject, previous-end → action → steady-hold, and early-object-setup prompt rules are applied per window; prompt contract v3 still needs render review.
+- [ ] Full subject, previous-end → action → steady-hold, and early-object-setup prompt rules are applied per window; the 2026-12-24 single-render review failed the requested motion trajectory, so prompt/handoff changes need a new review.
 - [ ] Overlap/bridge handling and every continuation seam are reviewed for cuts, fades, identity drift, motion discontinuity, object pops, and audio synchronization; the inspected baseline seam failed review.
 - [x] The two-window target duration, frame rate, resolution, and frame count are verified with `ffprobe`; longer-form targets remain pending.
 - [ ] Windowed output is compared with simple last-frame chaining and the existing `wan14b_fast` + `/polish` baseline for quality and timing, including an LTXV-versus-Wan-fast comparison where supported.
@@ -404,7 +404,7 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 
 ### Immediate continuity iteration
 
-- The deployed two-window sample passed technical checks but failed visual seam review with a pose/position discontinuity. The deployed prompt contract v3 adds explicit frame-0 and previous-end boundary instructions, disambiguates explicit-start keyframes, and invalidates old reusable windows when the prompt contract changes. It has been deployed but not rendered; a corrective GPU render still needs explicit approval and human seam review.
+- The deployed two-window sample passed technical checks but failed visual seam review with a motion/position discontinuity. Prompt contract v3 adds explicit frame-0 and previous-end boundary instructions, disambiguates explicit-start keyframes, and invalidates old reusable windows when the prompt contract changes. The approved 2026-12-24 single continuous 161-frame render passed technical QC but failed visual motion review: the triangle looped and reversed direction. No further render is authorized; see `docs/matrix_video_continuity_motion_qa_2026-12-24.md` for evidence.
 - Remaining video validation: compare prompt-v3 I2V with an explicit-end-keyframe/FLF2V variant where an approved target end image exists; evaluate a real overlap/bridge rather than hiding the join with a crossfade; compare final versus per-window `/polish`; compare LTXV and Wan-fast where conditioning supports it; then validate a longer approximately 45-second/nine-window sample only after the two-window joins pass.
 - Thor `chunk.js`/`resume.js` still need to execute the documented frame-chaining, end-keyframe, continuity, and polish behavior, with Fast-FLF2V documentation reconciled. Historical fast-shot ledger labels must be normalized from preserved `params.model` before spend/timing comparisons; do not rewrite history blindly.
 - A fresh independent QA/security review and dependency CVE scanning remain outstanding; the session self-review is not independent sign-off.
@@ -423,4 +423,4 @@ The Matrix implementation includes MOBI/PalmDOC parsing, EPUB/folder ingestion, 
 - XTTS-v2 style text remains metadata with `applied: false`; native style requires a separately approved provider/adapter, synthetic provider evidence, and listening review. Multiple speakers, reference-audio upload, and custom voice cloning remain deferred.
 - NAS-specific collection work and a general media/KB phase remain inactive. Later infographics/other generation tasks are separate Thor use cases after the core work.
 
-No real-book processing, corrective GPU render, Thor/laptop deployment, cloud TTS call, public publishing, model change, or NAS permission change is claimed by this plan.
+The approved 2026-12-24 single continuous QA render was completed and failed visual motion review. No further corrective render, real-book processing, Thor/laptop deployment, cloud TTS call, public publishing, model change, or NAS permission change is claimed by this plan.

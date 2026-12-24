@@ -1,10 +1,10 @@
 # Matrix fast-video continuity — Phase 1B orchestration
 
-- Status: **prompt contract v3 deployed; QA PARTIAL — visual seam review not approved; corrective render pending**
-- Date: 2026-12-23
+- Status: **technical QA passing; visual continuity FAILED / NOT APPROVED.** The two-window seam failed review, and the approved single continuous 161-frame Wan-fast motion render also failed visual motion review on 2026-12-24.
+- Date: 2026-12-23; QA addendum updated 2026-12-24
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
 - Final deployed code: merged mainline with prompt contract v3, deployed 2026-12-23 23:00 UTC; live baseline evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
-- Current deployment: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening are deployed; no corrective render has been submitted
+- Current deployment: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening are deployed; the 2026-12-24 single-render QA caused no code change or service rebuild. See `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
 - Scope: targeted Matrix rebuild and synthetic two-window Wan-fast QA only; Thor, real books, cloud TTS, and public publishing remain separate
 
 ## 1. Scope and honest boundary
@@ -149,9 +149,23 @@ adds an explicit boundary rule for later windows: match the previous final pose
 and motion, without a cut, jump, reset, scene re-establishment, or object pop.
 `previous_end` should describe the concrete final pose/position/direction, not
 just say "continue". These instructions are a mitigation, not a guarantee;
-the failed sample still requires a new render and human seam review. Prompt
-contract v2 is included in execution fingerprints, and the execution version is
-now 2, so old terminal windows are not silently reused after this change.
+the 2026-12-23 seam failure led to prompt contract v3; the later 2026-12-24
+single continuous render also failed visual motion review. Execution
+fingerprints include the active prompt contract, so old terminal windows are
+not silently reused after a contract change.
+
+### Single continuous motion validation (2026-12-24)
+
+The owner-selected single-window option was rendered as one uninterrupted
+161-frame `wan14b_fast` clip through `/continuity` (parent `4401b50e1a10`,
+assembly `a6bffeaf2950`). Independent `ffprobe` checks passed: 161 frames,
+832×480, 16 fps, 10.0625 s. Visual review **failed**: the triangle looped around
+the subject, reversed direction, and changed orientation instead of making one
+continuous rightward motion. The final MP4, contact sheet, approximate
+trajectory metrics, and manifest are archived under
+`/mnt/lego-media-store/continuity/2026-12-24/single-continuous-motion-qa-4401b50e1a10/`.
+This was a QA render only; no production code or service deployment changed.
+Full evidence: `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
 
 ## 5. Resume and QC state
 
@@ -184,7 +198,7 @@ now 2, so old terminal windows are not silently reused after this change.
 - Child jobs have separate directories and ledger rows, but do not consume a
   second queue slot. Parent failure still leaves a durable manifest for resume.
 - Merging/pushing, the targeted container rebuild, and the synthetic two-window
-  render were explicitly requested and performed for this deployment. Additional
+  render were explicitly requested and performed for this deployment. Any further
   GPU renders, real-book processing, Thor/laptop changes, cloud providers, and
   public publishing remain separately approval-gated; no approval is inferred
   from the tests or from the technical render result.
@@ -201,11 +215,12 @@ invalidation. The merged prompt-contract v3 iteration passes **175 tests plus 18
 subtests**, with **45 focused continuity tests** passing. It was deployed to
 Matrix at 23:00 UTC on 2026-12-23; container hashes and `PROMPT_VERSION=3`
 were verified. The earlier live QA report remains the 174-test/44-focused-test
-baseline, and no corrective GPU render has been submitted.
+baseline; the later 2026-12-24 single continuous motion render also failed visual review.
 
 The approved live QA report is
 [`matrix_video_continuity_qa_2026-12-23.md`](matrix_video_continuity_qa_2026-12-23.md).
 It records the real render and `ffprobe` results, parent/child ledger checks,
 post-restart resume, negative retry behavior, legacy assembly regression, body
-caps, and the 10-minute health watch. **Overall QA is PARTIAL because visual seam
-review failed; no corrective GPU render was submitted without separate approval.**
+caps, and the 10-minute health watch. **Overall QA is NOT APPROVED because visual seam and single-render motion
+reviews failed; see `matrix_video_continuity_motion_qa_2026-12-24.md` for the
+2026-12-24 evidence.**
