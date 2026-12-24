@@ -52,6 +52,22 @@ sudo() {
 fail() { echo "FAIL: $*" >&2; exit 1; }
 assert_eq() { [[ "$1" == "$2" ]] || fail "expected '$2', got '$1'"; }
 
+# Snapshot helpers return dates, while sync_source needs a full path. Exercise
+# that conversion with real dated directories and verify the exact rsync target.
+mkdir -p "$TMP/snaps/2026-12-22/dir"
+printf 'previous\n' >"$TMP/snaps/2026-12-22/dir/file"
+prev_date=$(prev_snapshot "$TMP/snaps" 2026-12-24)
+prev_root=$(snapshot_path "$TMP/snaps" "$prev_date")
+assert_eq "$prev_date" "2026-12-22"
+assert_eq "$prev_root" "$TMP/snaps/2026-12-22"
+assert_eq "$(snapshot_path "$TMP/snaps" "")" ""
+: >"$MOCK_CALLS"
+export MOCK_VERIFY_LINES=1 MOCK_RC=0
+DRY_RUN_TOTAL=0
+sync_source "$DATA_ROOT/dir" "$TMP/dest" "$prev_root" 1
+grep -qF "verify $DATA_ROOT/dir $prev_root/dir --dry-run" "$MOCK_CALLS" \
+  || fail "snapshot date was not converted to a full verification path"
+
 # The live preflight accepts only the corrected wrapper and fails closed on an
 # old/unknown version. Run the failing case in a subshell because die exits.
 export MOCK_WRAPPER_VERSION=lego-backup-rsync-2

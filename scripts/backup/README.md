@@ -98,16 +98,16 @@ wrapper (below).
 - Monthly restore drill: use a temporary local restore target, never overwrite
   live data, and `sha256sum` a small file against the source. Run the mocked
   regression suite with `./test_backup_lib.sh`.
-- **Deployment note (2026-12-24):** the repo wrapper is updated, but the
-  root-owned `/usr/local/sbin/lego-backup-rsync` must be replaced before live
-  runs. Install it with:
-  `sudo install -m 755 -o root -g root scripts/backup/lego-backup-rsync /usr/local/sbin/lego-backup-rsync`.
-  Do not run live backup/verify commands until that installation is complete.
-  The preflight now requires the `lego-backup-rsync-2` version handshake and
-  fails closed for an old or unknown wrapper.
-- **Retention:** `MODELS_KEEP=2` is unchanged pending Chuck's confirmation of
-  whether “one copy” means one current model set or one retained snapshot.
-  Changing it to `1` prunes the previous snapshot after a successful verify.
+- **Deployment status (2026-12-24):** the corrected root-owned wrapper is
+  installed at `/usr/local/sbin/lego-backup-rsync`, matches the repo, and
+  reports `lego-backup-rsync-2`. The preflight fails closed for an old or
+  unknown wrapper. A live no-write model dry-run passed after the full
+  previous-snapshot path fix.
+- **Retention:** current settings are `ROUTINE_KEEP=4` and `MODELS_KEEP=2`.
+  Chuck is clarifying whether “one copy” means one model set or one retained
+  snapshot and whether routine retention should be 2 or remain 4. No pruning
+  has been run; changing model retention to `1` prunes older snapshots after
+  a successful verify.
 - Locking: `flock` prevents overlapping runs of the same track.
 - Restore is **additive** (no `--delete`): it never removes live files that
   are absent from the snapshot.

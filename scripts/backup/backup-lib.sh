@@ -113,6 +113,13 @@ latest_snapshot() { # $1=snap_root
   ( cd "$root" && ls -1 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort | tail -1 ) || true
 }
 
+# Convert a date returned by prev_snapshot/latest_snapshot to the full path
+# expected by sync_source. The restore script intentionally keeps using dates.
+snapshot_path() { # $1=snap_root $2=date-or-empty
+  [[ -n "$2" ]] || return 0
+  printf '%s/%s\n' "$1" "$2"
+}
+
 # Rsync one source into the snapshot, mirroring its path under DATA_ROOT.
 # $4 = dry-run (0/1). With --link-dest, unchanged files become hardlinks to
 # the previous snapshot (zero extra disk); changed/new files take real space.

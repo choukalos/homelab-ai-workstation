@@ -136,13 +136,15 @@ separate backup path. The local workspace is cleaned by the daily
   not valid read-only evidence. The old wrapper's `verify` mode did not force
   `-n` and did not request itemized output, so it could perform a real rsync
   when called without `--dry-run`. SHA-256 spot checks matched at the time, but
-  they do not cure that defect. A fresh snapshot must be verified after the
-  corrected wrapper is installed. The preflight rejects old/unknown wrapper
-  versions instead of risking a false zero-change verification.
+  they do not cure that defect. The corrected wrapper is now installed and
+  matches the repo; the preflight rejects old/unknown wrapper versions instead
+  of risking a false zero-change verification.
 - **Dry-run fix:** the repo implementation no longer calls `mkdir` in dry-run
   mode. The two empty 2026-12-24 trees created by the earlier audit were
-  confirmed empty and removed. The root-owned installed wrapper still needs
-  the corrected repo version before live backup/verify commands are run.
+  confirmed empty and removed. A live dry-run also exposed and fixed a
+  date-versus-full-path bug in previous-snapshot/link-dest handling; the
+  corrected dry-run compared against `models/2026-12-22`, reported zero changes
+  for existing sources, and left the new destination absent.
 
 ### 2026-12-24 scope decisions and implementation status
 
@@ -156,10 +158,11 @@ separate backup path. The local workspace is cleaned by the daily
 | HF caches, Ollama partials, runtime caches/virtualenvs, logs | **EXCLUDED** as re-downloadable/runtime data. |
 | `data/models/basalt/start-basalt.sh` | **EXCLUDED** external symlink; its source is versioned in the homelab Git repo. |
 
-The remaining operator steps are to install the corrected root-owned wrapper,
-confirm whether “one copy” means one current model set or one retained
-snapshot (`MODELS_KEEP=1` would prune the previous snapshot), run a fresh
-verified model backup, and perform a temporary-target restore drill.
+The corrected root-owned wrapper is installed. The remaining operator steps
+are to confirm whether “one copy” means one current model set or one retained
+snapshot (`MODELS_KEEP=1` would prune the previous snapshot), confirm the
+routine retention setting, run a fresh verified model backup, and perform a
+temporary-target restore drill outside the live data root.
 
 ## Decisions
 

@@ -49,6 +49,8 @@ main() {
   else
     prev="$(prev_snapshot "$SNAP_ROOT" "$today")"
   fi
+  # The helpers return dates; sync_source and --link-dest need full paths.
+  prev="$(snapshot_path "$SNAP_ROOT" "$prev")"
   dest="$SNAP_ROOT/$today"
   local drylabel=""
   [[ $DRY_RUN -eq 1 ]] && drylabel=" (DRY-RUN)"

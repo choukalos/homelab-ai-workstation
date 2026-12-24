@@ -37,18 +37,18 @@ canonical workspace store are excluded. The repo now has no-destination-write
 dry-run, forced dry-run verification, itemized counts, and verify-before-prune
 logic.
 The earlier zero-line verifier output was invalid and must not be relied on;
-see `docs/matrix_backup.md`.
+see `docs/matrix_backup.md`. The corrected wrapper is installed and matches the
+repo. A live no-write model dry-run passed against the full 2026-12-22 snapshot
+path; existing sources reported zero changes and only the new Basalt entries
+were pending.
 
-- [ ] **Install the corrected privileged wrapper:** replace the root-owned
-      `/usr/local/sbin/lego-backup-rsync` with the repo version using
-      `sudo install -m 755 -o root -g root scripts/backup/lego-backup-rsync /usr/local/sbin/lego-backup-rsync`.
-      This account has no passwordless sudo for installation.
-- [ ] **Confirm model retention:** clarify whether “one copy” means one current
-      model set or one retained snapshot. `MODELS_KEEP=2` is unchanged for now;
-      setting it to `1` prunes the previous snapshot after a successful verify.
-- [ ] **Create and verify a recent Lego model snapshot** after the wrapper is
-      installed, then perform a temporary-target restore drill. Do not run live
-      backup/verify commands with the old installed wrapper.
+- [ ] **Confirm retention interpretation:** current settings are
+      `ROUTINE_KEEP=4` and `MODELS_KEEP=2`. Does “one copy” mean one model
+      snapshot (`MODELS_KEEP=1`) or one model pack in the manifest, and should
+      routine retention be 2 or remain 4? Pruning has not been run.
+- [ ] **Create and verify a recent Lego model snapshot** after the retention
+      decision, then perform a temporary-target restore drill outside
+      `/home/chuck/data`.
 - [ ] Optional operator cleanup on Lego: keep/delete decisions for the old
       machine-backup directories and recycle contents. This is not a blocker
       for the Matrix→Lego snapshots; `#recycle` remains excluded.
