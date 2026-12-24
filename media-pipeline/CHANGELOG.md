@@ -1,6 +1,6 @@
 # media-pipeline CHANGELOG
 
-## 2026-12-24 — native motion tests and deterministic QC (merged; live recreate pending)
+## 2026-12-24 — native motion tests and deterministic QC (deployed and live-verified)
 
 Added `motion_qc.py`, generic `POST /motion_qc`, and continuity motion options.
 The native one-window helper preserves Wan-fast 81-frame/16 fps and LTXV
@@ -17,10 +17,12 @@ while automatic motion QC remains specific to continuity jobs.
 
 The new endpoint is confined to approved media roots and has a 1 MiB request
 cap. Verification: **197 media-pipeline tests plus 18 subtests passed**, including
-**67 focused continuity/motion tests**. The image was built from `main`, but
-the running container was not recreated because audiobook job `7d7cd34f2e09`
-is active. No GPU render, Thor change, or public exposure was performed. See
-`docs/matrix_motion_qc.md` for the API and compatibility boundary and
+**67 focused continuity/motion tests**. After Chuck authorized interruption of
+audiobook job `7d7cd34f2e09`, only `media_pipeline` was recreated; resume job
+`7fafecefb0a1` is using the saved chapters. Live health, prompt v4, `/motion_qc`,
+and source/container hashes were verified. No additional GPU render, Thor change,
+or public exposure was performed. Real-video motion analysis remains pending.
+See `docs/matrix_motion_qc.md` for the API and compatibility boundary and
 `docs/thor_motion_qc_e2e_handoff.md` for the Thor QA handoff.
 
 ## 2026-12-24 — single continuous motion QA completed; owner feedback recorded (no code deployment)

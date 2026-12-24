@@ -4,8 +4,8 @@
 - Date: 2026-12-23; QA addendum updated 2026-12-24
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
 - Final deployed code: merged mainline with prompt contract v3, deployed 2026-12-23 23:00 UTC; live baseline evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
-- Motion follow-up: native-length motion-test manifests, prompt contract v4, and deterministic `/motion_qc` are merged to `main` and the image is built; the live targeted recreate is pending active audiobook job `7d7cd34f2e09`. See `docs/matrix_motion_qc.md` for ordinary draft/production-video compatibility and the visual-review boundary.
-- Current deployment: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening are deployed; the 2026-12-24 single-render QA caused no code change or service rebuild. See `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
+- Motion follow-up: native-length motion-test manifests, prompt contract v4, and deterministic `/motion_qc` are deployed and live-route-verified on 2026-12-24 after Chuck authorized the targeted `media_pipeline` recreate. See `docs/matrix_motion_qc.md` for ordinary draft/production-video compatibility and the visual-review boundary.
+- Current deployment: continuity orchestration and execution-fingerprint hardening remain deployed; prompt contract v4 and `/motion_qc` are also live. The earlier single-render QA caused no code change or service rebuild. See `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
 - Scope: targeted Matrix rebuild and synthetic two-window Wan-fast QA only; Thor, real books, cloud TTS, and public publishing remain separate
 
 ## 1. Scope and honest boundary

@@ -13,10 +13,12 @@
   `non_blocking`.
 - The same check did **not** find `media_motion_qc`. Do not tell Thor to call
   that tool until a thin wrapper is implemented and deployed.
-- The Matrix motion implementation is merged to `main` and its image is built.
-  The running Matrix container has not yet been recreated because audiobook job
-  `7d7cd34f2e09` is active. Confirm live `/health`, `PROMPT_VERSION=4`, the
-  `motion-qc` feature, and `/motion_qc` before using this workflow.
+- The Matrix motion implementation is merged to `main` and deployed on
+  2026-12-24. The recreated `media_pipeline` reports prompt contract v4, the
+  `motion-qc` feature, and `/motion_qc`; source/container hashes matched for the
+  continuity and motion-QC files. Audiobook job `7d7cd34f2e09` was interrupted
+  with Chuck's authorization and resumed as `7fafecefb0a1`. Live route/health
+  verification is complete; real-video motion analysis remains separate QA.
 
 ## Thor cutover checks
 

@@ -1,10 +1,12 @@
 # Matrix native motion tests and deterministic motion QC
 
-**Status: merged to `main`; image built, but the live targeted recreate is pending.**
-Audiobook job `7d7cd34f2e09` is active, so the running Matrix container was not
-interrupted. The live service still has continuity prompt contract v3 until that
-recreate and verification complete; this document does not claim that `/motion_qc`
-or prompt contract v4 is live yet.
+**Status: deployed and live-verified on 2026-12-24; merged to `main`.**
+After Chuck authorized interruption of audiobook job `7d7cd34f2e09`, only
+`media_pipeline` was recreated. The live service reports prompt contract v4,
+the `motion-qc` feature, and `/motion_qc`; source/container hashes matched for
+the continuity and motion-QC files. Audiobook recovery is running as
+`7fafecefb0a1`. Live route/health verification is complete; real-video motion
+analysis remains pending.
 
 ## What changed
 
@@ -97,10 +99,10 @@ the render execution fingerprint.
 
 **For QC of an existing MP4: yes, by design.** `/motion_qc` accepts a normal
 decodable draft or production video from the approved media roots and does not
-require a new render. This is different from claiming live verification: the
-endpoint is not deployed yet, and the server-side ffmpeg sampling is covered by
-mocked tests. The deterministic analyzer was also exercised against the already
-archived 161-frame continuity video using its extracted frames.
+require a new render. The endpoint is deployed and its live route is verified;
+server-side ffmpeg sampling is still covered by mocked tests, and real-video
+execution remains pending. The deterministic analyzer was also exercised against
+the already archived 161-frame continuity video using its extracted frames.
 
 **For automatic continuity behavior: only the continuity flow gets it
 automatically.** Ordinary `/shots`, `/assemble`, draft, and production jobs do
@@ -112,8 +114,8 @@ convenience, not a change to ordinary shot rendering.
 object-pop, cut, camera, or aesthetic review. Camera movement and background
 change can make the fallback inconclusive, and template tracking needs a useful
 region. A tight region, optical-flow/tracker improvements, or a separate visual
-review may still be needed. Thor/MCP wrappers, production call sites/UI, live
-deployment, and real-video QA remain separate work.
+review may still be needed. Thor/MCP wrappers, production call sites/UI, and
+real-video QA remain separate work; Matrix deployment is complete.
 
 No additional GPU render is needed just to analyze an existing video. Submitting
 a new native-length continuity render still requires the normal render approval.
@@ -125,5 +127,7 @@ The isolated media-pipeline suite passed **197 tests plus 18 subtests**, includi
 metadata, prompt constraints, option validation, steady motion, reversal,
 static/inconclusive results, even frame sampling, bounded rasters, source-path
 confinement, request caps, report persistence, and QC-only resume behavior. The
-targeted image build completed; no GPU render, container restart, Thor change,
-or public deployment was performed. Live recreate remains pending the active job.
+targeted image build and `media_pipeline` recreate completed after the authorized
+interruption; no additional GPU render, Thor change, or public deployment was
+performed. The live health/route and source-hash checks passed; real-video
+motion analysis remains pending.
