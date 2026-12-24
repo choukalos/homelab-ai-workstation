@@ -113,6 +113,9 @@ def test_frame_sampling_uses_bounded_even_ffmpeg_selection(tmp_path, monkeypatch
     assert "select=not(mod(n\\,41))" in video_filter
     assert captured["args"][-3:-1] == ["-frames:v", "4"]
     assert captured["timeout"] == 1800
+    # The nested output directory must be writable by ComfyUI's ffmpeg user,
+    # not just by the orchestrator that creates it.
+    assert (job / "motion_frames").stat().st_mode & 0o777 == 0o777
 
 
 def test_frame_sampling_rejects_unknown_frame_rate_and_count(tmp_path, monkeypatch):

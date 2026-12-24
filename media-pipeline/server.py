@@ -1910,10 +1910,11 @@ def _motion_frame_paths(src: Path, job: Path, max_frames: int):
             raise ValueError("motion QC needs a video frame count or frame rate")
         total = max(2, round(probe["duration_s"] * fps))
     step = max(1, math.ceil(total / max_frames))
-    frame_dir = job / "motion_frames"
-    if frame_dir.is_symlink():
-        raise ValueError("motion frame directory must not be a symlink")
-    frame_dir.mkdir(parents=True, exist_ok=True)
+    # ffmpeg runs as the ComfyUI user, while this orchestrator creates nested
+    # directories as root.  Use the shared confined-writable-directory helper
+    # so the PNG muxer can create its frame files.
+    frame_dir = _writable_media_dir(
+        job / "motion_frames", root=job, exact=True, label="motion QC")
     for old in frame_dir.glob("frame_*.png"):
         old.unlink()
     pattern = frame_dir / "frame_%05d.png"
@@ -2571,20 +2572,20 @@ def flow_assemble(payload: dict, jid: str):
 # resume from a previous job directory without restarting the whole book.
 
 
-def _audiobook_writable_dir(path: Path, *, root: Path | None = None,
-                            exact: bool = False) -> Path:
-    """Create a confined job subdirectory writable by the ComfyUI uid 1024 worker."""
+def _writable_media_dir(path: Path, *, root: Path | None = None,
+                        exact: bool = False, label: str = "media") -> Path:
+    """Create a confined media subdirectory writable by ComfyUI's uid 1024."""
     path = Path(path)
     absolute = Path(os.path.abspath(path))
 
     def check_confined():
         if path.is_symlink() or (exact and path.resolve() != absolute):
-            raise RuntimeError(f"audiobook directory must not contain symlinks: {path}")
+            raise RuntimeError(f"{label} directory must not contain symlinks: {path}")
         if root is not None:
             root_path = Path(root).resolve()
             resolved = path.resolve()
             if resolved != root_path and root_path not in resolved.parents:
-                raise RuntimeError(f"audiobook directory escapes its work root: {path}")
+                raise RuntimeError(f"{label} directory escapes its work root: {path}")
 
     check_confined()
     path.mkdir(parents=True, exist_ok=True)
@@ -2603,8 +2604,14 @@ def _audiobook_writable_dir(path: Path, *, root: Path | None = None,
             r = None
         if r is None or r.returncode != 0:
             detail = r.stderr[-300:] if r is not None else str(e)
-            raise RuntimeError(f"could not make audiobook directory writable: {path}: {detail}") from e
+            raise RuntimeError(f"could not make {label} directory writable: {path}: {detail}") from e
     return path
+
+
+def _audiobook_writable_dir(path: Path, *, root: Path | None = None,
+                            exact: bool = False) -> Path:
+    """Backward-compatible audiobook wrapper for the shared writable helper."""
+    return _writable_media_dir(path, root=root, exact=exact, label="audiobook")
 
 
 def _audiobook_bool(value, default=False) -> bool:
