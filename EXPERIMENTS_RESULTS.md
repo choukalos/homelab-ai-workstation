@@ -233,7 +233,9 @@ vLLM, revisit at the next release.
       workbench full 12/12 in 31 s); **pair B done 2026-12-20 15:11Z**
       (Qwen4, workbench full 12/12 + perf shapes); judge scoring of all
       three runs pending (`model-manager judge score`)
-- [ ] Decision + EXPERIMENTS_RESULTS verdict
+- [x] Decision — Basalt adopted for the production daily 2026-12-21
+      (`main`, NemoChonk 95B MXFP4); qwen38 vLLM retained for rollback. The
+      quant/quality caveats above remain applicable.
 
 ## ⏸️ Experiment 13: Muse-Glimmer-1.5-30B-NVFP4 — PARKED, phase 0 done (2026-12-19)
 
@@ -247,10 +249,11 @@ Phase 0 findings (2026-12-19):
 - **Recommended sampling:** temp 1.0 / top_p 0.95 / top_k 64; `reasoning_effort` high|xhigh for agentic.
 - **Alt engine:** Basalt (SM120-native, basaltllm.com) — no Muse `.basalt` pack found yet; check the HF org.
 
-## ⏸️ Experiment 14: Mistral 5 Nano / NemoChonk 95B-A7B Preview — PARKED, phase 0 done (2026-12-19)
+## ✅ Experiment 14: Mistral 5 Nano / NemoChonk 95B-A7B Preview — PROMOTED 2026-12-21
 
-**Status: parked; SM120 viability is the gating unknown** (Chuck's decision,
-2026-12-19).
+**Status: promoted to the production daily through Basalt (`main` mode).** The
+original parked vLLM-fork research below is historical; see `TODO.md` for the
+retired experiment checklist.
 
 Phase 0 findings (2026-12-19):
 - **Engine:** Mistral-maintained vLLM fork `mistral/Mistral5-NemoChonk-Preview` (source build; not upstream vLLM). Wants Py 3.11–3.14, CUDA 13.x, torch 2.14, FlashInfer 0.7.6.

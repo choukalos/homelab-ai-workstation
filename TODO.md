@@ -1,7 +1,7 @@
 # TODO
 
 Consolidated open work across the homelab repo. Sources are listed per item.
-Last consolidated: 2026-12-23 (add-card plan closed — all phases done, QNF experiment
+Last consolidated: 2026-12-24 (add-card plan closed — all phases done, QNF experiment
 closed 2026-11-29 with the bumped 27B kept as daily; **2026-12-21: Basalt NemoChonk promoted to the daily (`main` mode)**; Phase 6/7 media QoL + Films
 B1–B5 + copywriter + key pass-through + M1–M5 all closed; P0 creative store,
 missing-media-tooling T1–T4, and the R10 media-skills gap all closed 2026-11-29;
@@ -49,10 +49,9 @@ SM100/SM103 (B200/GB200/B300/GB300) + SM90 (H100/H200) only — **our RTX PRO
 5000/4000 are SM120, not listed**. ~58 GiB MXFP4 fits the 72 GB card but leaves
 ~12–14 GiB KV; the RTX PRO 4000 (24 GB) as peer GPU is the attractive config.
 
-- [ ] **Basalt path (preferred first try):** `rapidraid/NemoChonk-Nano-95B-A7B-MXFP4-Basalt` pack exists, 35.7k downloads (verified 2026-12-19) — SM120-native, sidesteps the fork's SM100-only matrix; consider 72+24 GB multi-GPU expert tiering
-- [ ] Fallback probe (no downtime): clone Mistral fork, precompiled-wheel install on SM120 — does it load/detect the GPU?
-- [ ] Watch upstream (vLLM release notes / Mistral fork README) for SM120 support
-- [ ] Then (downtime window): max-slots sizing, workbench suite (`benchmark_todo.md`)
+- [x] Retired 2026-12-24 — superseded by the 2026-12-21 Basalt promotion; the
+      Basalt pack is on disk, and the vLLM-fork fallback, upstream watch, and
+      experiment-only downtime checks are no longer active work.
 
 ### Experiment 12: Qwen4-35B-A3B Q8_0 GGUF · llama.cpp (2026-12-05) — RETIRED 2026-12-20
 

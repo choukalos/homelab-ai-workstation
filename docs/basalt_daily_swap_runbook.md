@@ -1,12 +1,12 @@
 # Basalt daily swap runbook
 
-> **Status: MATRIX VERIFIED — 2026-12-21; Thor rebuild checklist updated.**
+> **Status: MATRIX VERIFIED 2026-12-21; THOR ALIAS STATE RE-VERIFIED 2026-12-24.**
 > Matrix is in `main` mode. The production primary on port 8000 is native
 > Basalt v0.10.0 serving `nemochonk-95b-mxfp4` (Mistral 5 Nano /
 > NemoChonk 95B-A7B Preview, MXFP4). The former qwen38 vLLM daily is retained
-> as the rollback path. Thor-side persistence and post-rebuild checks are
-> listed explicitly in step 5; a Thor rebuild is not claimed verified until
-> those checks pass.
+> as the rollback path. The Thor default-switch and legacy-blocking commits
+> are applied; a Thor consumer rebuild is not claimed verified until the
+> post-rebuild checks in step 5 pass.
 
 ## 1. Current topology
 
@@ -55,20 +55,19 @@ systemctl --user status basalt-daily --no-pager
 Expected primary model: `nemochonk-95b-mxfp4`. A direct authenticated chat
 probe and an unauthenticated probe should return `200` and `401`, respectively.
 
-### Verified model matrix (2026-12-21)
+### Verified model matrix (2026-12-24)
 
 | Probe | Result |
 |---|---|
 | Authenticated Basalt `GET /v1/models` | `200`; only `nemochonk-95b-mxfp4` |
-| Thor LiteLLM `GET /v1/models` | `200`; includes `matrix-main`, `matrix-main-fast`, and the legacy aliases |
-| Thor `matrix-main` chat | `200`, content `OK` |
-| Thor `matrix-main-fast` chat | `200`, content `OK`; reasoning tokens are still emitted |
-| Thor legacy `matrix-coder` / `matrix-coder-fast` chat | `401` against Basalt until their upstream auth/model configuration is cleaned up |
+| Harness LiteLLM `GET /v1/models` on LAN and public endpoints | `200`; includes `matrix-main`, `matrix-main-fast`, and `matrix-copywriter`; excludes both legacy aliases |
+| Harness `matrix-main` / `matrix-main-fast` one-token chat on both endpoints | `200` for each alias on each endpoint |
+| Harness legacy `matrix-coder` / `matrix-coder-fast` chat on both endpoints | `403` `permission_error` / `Model is blocked` |
 
-The local Thor checkout at `homelab-ai-harness/litellm/config.yml` is not
-authoritative: it still contains the old Qwen entries, while the live proxy
-has the new NemoChonk entries. Use the live proxy metadata and the actual
-mounted config on Thor when preparing a rebuild.
+The live proxy is authoritative. The Matrix checkout contains applied commits
+`2ba2e9d` (default switch) and `81c4250` (legacy blocking); its
+`litellm/config.yml` and `config.proposed.yml` are identical. Use live proxy
+metadata plus the actual mounted config on Thor when preparing a rebuild.
 
 ## 4. Start after a reboot or incident
 
@@ -166,16 +165,17 @@ and Thor `.env` (for example, `BASALT_API_KEY=${BASALT_API_KEY}` in
 - [x] Matrix media defaults and active media-rate lines updated.
 - [x] Live Matrix and Thor model listings and chat probes verified.
 - [ ] Synchronize/review Thor's actual mounted config before rebuilding; the
-      Matrix-side checkout is stale and SSH to Thor was unavailable from Matrix.
-- [ ] Add the Basalt key to Thor's LiteLLM container environment without
-      exposing its value.
-- [ ] Update the copywriter fallback from `matrix-coder` to `matrix-main`, or
-      otherwise provide a verified fallback. The legacy aliases currently
-      return 401 against Basalt.
-- [ ] Resolve or explicitly accept the `matrix-main-fast` behavior: it serves
-      requests, but direct Basalt probes still return non-empty
-      `reasoning_content` even with the old thinking-off fields. Do not call
-      it a verified zero-reasoning/fast alias until this is fixed and tested.
+      Matrix checkout contains the applied commits, but SSH to Thor was
+      unavailable from Matrix for a direct mounted-config review.
+- [x] Basalt authentication is working through Thor LiteLLM: both current
+      aliases returned 200 on both proxy endpoints on 2026-12-24 (the key value
+      was not exposed).
+- [ ] Confirm the live copywriter fallback is `matrix-main`; the applied repo
+      config has that fallback, but no live fallback probe was performed.
+- [ ] Resolve or explicitly accept the `matrix-main-fast` reasoning behavior:
+      one-token chat returned 200 on both endpoints, but zero-reasoning output
+      was not re-probed. Do not call it a verified zero-reasoning/fast alias
+      until that behavior is checked.
 - [ ] After the approved Thor rebuild, repeat `/v1/models`, `/model/info`, and
       chat probes for both current aliases; verify rates, auth, fallback, and
       reasoning usage before declaring the rebuild complete.
