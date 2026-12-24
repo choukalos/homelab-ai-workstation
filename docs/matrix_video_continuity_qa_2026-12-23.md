@@ -10,8 +10,9 @@ PARTIAL, not a visual-quality pass.
 
 > **2026-12-24 addendum:** the subsequently authorized single continuous
 > 161-frame Wan-fast render (`4401b50e1a10`, assembly `a6bffeaf2950`) passed
-> technical QC but also failed visual motion review: the triangle looped and
-> reversed direction. See `matrix_video_continuity_motion_qa_2026-12-24.md`.
+> technical QC. The initial agent review flagged a looping/reversing triangle;
+> Chuck subsequently said the result “doesn't actually look that bad.” See
+> `matrix_video_continuity_motion_qa_2026-12-24.md` for the owner disposition.
 > That result does not retroactively change this historical two-window report.
 
 ## Deployment and code under review
@@ -115,9 +116,10 @@ review finding, not as evidence of owner approval.
 
 At this 2026-12-23 review, no additional GPU render had been submitted because
 additional renders require separate approval. The later 2026-12-24 single
-continuous render was authorized and also failed visual motion review; a new
-corrective render/prompt or handoff design review is required before further
-GPU work.
+continuous render was authorized. Its initial agent motion warning remains in
+history, but Chuck later provided owner feedback that the single-render sample
+“doesn't actually look that bad”; that disposition does not retroactively
+approve the two-window seam. Further GPU work still requires approval.
 
 ## Static and security review record
 

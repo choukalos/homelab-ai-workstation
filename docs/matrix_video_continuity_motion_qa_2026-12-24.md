@@ -1,16 +1,19 @@
 # QA: Matrix continuity — single continuous motion render, 2026-12-24
 
-## Verdict: FAIL for motion continuity; technical video checks pass
+## Verdict: OWNER-REVIEWED — acceptable for this synthetic QA round; technical video checks pass
 
 The owner-selected option 1 was tested as a **single, uninterrupted Wan-fast
 render** through the existing Matrix `/continuity` flow. It was not assembled
 from overlapping windows and did not require a production code change or a
-service rebuild. The job completed, but visual review found that the triangle
-loops around the subject, reverses direction, and changes orientation. It does
-**not** demonstrate the requested continuous rightward motion.
+service rebuild. The job completed. The initial agent visual review assessed
+that the triangle loops around the subject, reverses direction, and changes
+orientation, and did not demonstrate the requested continuous rightward motion.
 
-This is a failed QA sample, not an approved continuity result. No further GPU
-render was submitted after the failure.
+The initial agent review flagged the motion trajectory. Chuck subsequently
+provided owner feedback that the result “doesn't actually look that bad.” The
+owner disposition for this synthetic QA round is therefore recorded as
+acceptable, while the agent warning remains diagnostic history. No further GPU
+render was submitted.
 
 ## Request and execution
 
@@ -50,9 +53,9 @@ raw shot and the assembled final MP4:
 All 161 frames were extracted for review. The technical result establishes
 container/duration/frame-count correctness only; it is not visual approval.
 
-## Visual and motion QC — FAIL
+## Visual and motion QC — initial agent finding
 
-A 11-frame contact sheet was generated from the encoded final video:
+An 11-frame contact sheet was generated from the encoded final video:
 
 `/tmp/continuous-motion-qa-4401b50e1a10/motion_contact_sheet.png`
 
@@ -87,6 +90,15 @@ than 2 px and 31 rightward steps greater than 2 px. Full metrics are archived
 as `motion_metrics.json` beside the contact sheet. These measurements are QA
 evidence, not a claim that the detector is a ground-truth tracker.
 
+## Owner feedback and disposition
+
+Chuck's 2026-12-24 feedback: “Hum that doesn't actually look that bad.”
+
+For this synthetic QA round, that feedback is recorded as owner acceptance of
+the artifact. It does not erase the measured motion warning, certify general
+continuity, or authorize another render. The earlier two-window seam finding
+remains separate.
+
 ## Archived evidence
 
 Directory:
@@ -110,14 +122,13 @@ permission was changed.
 - No production source file was changed for this render.
 - `media_pipeline` was not rebuilt or restarted.
 - Thor, Caddy, and the whole ComfyUI stack were not changed or restarted.
-- No public endpoint or publishing action was taken.
-- The QA documentation is being committed on
-  `task/continuous-motion-qa-20261224`; this render is not a visual-quality
-  approval and does not close the continuity work.
+- No public media endpoint or public media publishing action was taken.
+- Documentation-only mainline merge/push was requested on 2026-12-24; no runtime
+  deployment applies because this render changed no production source.
 
-## Next-step gate
+## Further improvement and approval gate
 
 A further corrective render or a prior-video/latent-conditioning redesign needs
-a new explicit scope/approval decision. In particular, the failed long Wan-fast
+a new explicit scope/approval decision. In particular, the long Wan-fast
 sample does not justify silently submitting repeated renders or claiming that
 single-window rendering solves motion continuity.

@@ -1,6 +1,6 @@
 # Matrix fast-video continuity — Phase 1B orchestration
 
-- Status: **technical QA passing; visual continuity FAILED / NOT APPROVED.** The two-window seam failed review, and the approved single continuous 161-frame Wan-fast motion render also failed visual motion review on 2026-12-24.
+- Status: **technical QA passing; owner accepted the 2026-12-24 single-render sample for this QA round.** The earlier two-window seam remains not approved; the agent's motion warning is retained as diagnostic history.
 - Date: 2026-12-23; QA addendum updated 2026-12-24
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
 - Final deployed code: merged mainline with prompt contract v3, deployed 2026-12-23 23:00 UTC; live baseline evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
@@ -150,7 +150,8 @@ and motion, without a cut, jump, reset, scene re-establishment, or object pop.
 `previous_end` should describe the concrete final pose/position/direction, not
 just say "continue". These instructions are a mitigation, not a guarantee;
 the 2026-12-23 seam failure led to prompt contract v3; the later 2026-12-24
-single continuous render also failed visual motion review. Execution
+single continuous render was owner-reviewed, with Chuck finding the artifact
+acceptable for that synthetic QA round. Execution
 fingerprints include the active prompt contract, so old terminal windows are
 not silently reused after a contract change.
 
@@ -159,9 +160,11 @@ not silently reused after a contract change.
 The owner-selected single-window option was rendered as one uninterrupted
 161-frame `wan14b_fast` clip through `/continuity` (parent `4401b50e1a10`,
 assembly `a6bffeaf2950`). Independent `ffprobe` checks passed: 161 frames,
-832×480, 16 fps, 10.0625 s. Visual review **failed**: the triangle looped around
-the subject, reversed direction, and changed orientation instead of making one
-continuous rightward motion. The final MP4, contact sheet, approximate
+832×480, 16 fps, 10.0625 s. Initial agent visual review flagged that the
+triangle looped around the subject, reversed direction, and changed orientation
+instead of making one continuous rightward motion. Chuck subsequently said the
+result “doesn't actually look that bad”; owner acceptance for this synthetic QA
+round is recorded in the linked evidence. The final MP4, contact sheet, approximate
 trajectory metrics, and manifest are archived under
 `/mnt/lego-media-store/continuity/2026-12-24/single-continuous-motion-qa-4401b50e1a10/`.
 This was a QA render only; no production code or service deployment changed.
@@ -182,8 +185,9 @@ Full evidence: `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
   supplies a count. A missing frame count is reported as unverified, not assumed.
 - `review_status` remains `pending_visual_review`; no identity, direction, motion,
   object-pop, or cut/fade check is marked passed by code. For the 2026-12-23
-  sample, the separate human review found a visible seam discontinuity and did
-  not approve visual continuity.
+  sample, visual review found a visible seam discontinuity and did not approve
+  visual continuity. Owner feedback on the later single-render sample is recorded
+  separately and does not retroactively approve this two-window seam.
 - `polish.enabled=true` is rejected in this phase. Finishing/pass comparison is a
   later validation item; enabling it would change frame rate/duration and must not
   be silently ignored.
@@ -215,12 +219,13 @@ invalidation. The merged prompt-contract v3 iteration passes **175 tests plus 18
 subtests**, with **45 focused continuity tests** passing. It was deployed to
 Matrix at 23:00 UTC on 2026-12-23; container hashes and `PROMPT_VERSION=3`
 were verified. The earlier live QA report remains the 174-test/44-focused-test
-baseline; the later 2026-12-24 single continuous motion render also failed visual review.
+baseline; the later 2026-12-24 single continuous motion render was owner-reviewed and accepted for that synthetic QA round.
 
 The approved live QA report is
 [`matrix_video_continuity_qa_2026-12-23.md`](matrix_video_continuity_qa_2026-12-23.md).
 It records the real render and `ffprobe` results, parent/child ledger checks,
 post-restart resume, negative retry behavior, legacy assembly regression, body
-caps, and the 10-minute health watch. **Overall QA is NOT APPROVED because visual seam and single-render motion
-reviews failed; see `matrix_video_continuity_motion_qa_2026-12-24.md` for the
-2026-12-24 evidence.**
+caps, and the 10-minute health watch. **Current disposition: the 2026-12-24
+single-render sample is owner-reviewed and accepted for that synthetic QA round;
+the 2026-12-23 two-window seam remains not approved. See
+`matrix_video_continuity_motion_qa_2026-12-24.md` for evidence.**
