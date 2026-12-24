@@ -29,6 +29,16 @@ die() {
 }
 
 # ── setup preflight ────────────────────────────────────────────────────────
+check_wrapper_version() {
+  # Fail closed if the root-owned wrapper is old: its verify mode did not
+  # itemize changes and could be mistaken for a valid zero-change check.
+  local wrapper_version
+  if ! wrapper_version=$(sudo -n "$RSYNC_PRIV" version 2>/dev/null); then
+    die "privileged rsync wrapper does not provide version 2; install scripts/backup/lego-backup-rsync with sudo before backup or restore"
+  fi
+  [[ "$wrapper_version" == "lego-backup-rsync-2" ]] || die "unexpected privileged rsync wrapper version '$wrapper_version'; install scripts/backup/lego-backup-rsync with sudo before backup or restore"
+}
+
 check_setup() {
   [[ -f "$CRED_FILE" ]] || die "credentials file $CRED_FILE missing — create it (username=/password=) and chmod 600"
   if grep -qE '^password=CHANGE_ME' "$CRED_FILE"; then
@@ -40,6 +50,7 @@ check_setup() {
   # DATA_ROOT — see lego-backup-rsync for the why)
   [[ -x "$RSYNC_PRIV" ]] || die "privileged rsync wrapper $RSYNC_PRIV missing — install it: sudo $LIB_DIR/backup-setup.sh $LEGO_SHARE"
   sudo -n "$RSYNC_PRIV" ping >/dev/null 2>&1 || die "sudo -n $RSYNC_PRIV ping failed — the /etc/sudoers.d/lego-backup-rsync rule is missing or broken (re-run: sudo $LIB_DIR/backup-setup.sh $LEGO_SHARE)"
+  check_wrapper_version
 }
 
 # ── mount handling ─────────────────────────────────────────────────────────
@@ -126,13 +137,63 @@ sync_source() { # $1=src $2=dest_root $3=prev_root_or_empty $4=dry_run
   local src="$1" dest_root="$2" prev="$3" dry="${4:-0}"
   local rel="${src#"$DATA_ROOT"/}"
   local dest="$dest_root/$rel"
-  local prevsub=""
-  [[ -n "$prev" && -d "$prev/$rel" ]] && prevsub="$prev/$rel"
-  local drylabel="" dryarg=""
-  [[ "$dry" == "1" ]] && { drylabel=" (dry-run)"; dryarg="--dry-run"; }
-  mkdir -p "$dest"
-  log "rsync $src -> $dest${prevsub:+ (link-dest $prevsub)}$drylabel (as root via $RSYNC_PRIV)"
-  sudo -n "$RSYNC_PRIV" backup "$src" "$dest" ${prevsub:+"$prevsub"} ${dryarg:+"$dryarg"}
+  local prevsub="" src_is_dir=0 link_sub=""
+  [[ -d "$src" ]] && src_is_dir=1
+  if [[ -n "$prev" && ( -e "$prev/$rel" || -L "$prev/$rel" ) ]]; then
+    prevsub="$prev/$rel"
+    link_sub="$prevsub"
+  fi
+  # A file archive does not benefit from directory link-dest optimization.
+  (( src_is_dir )) || link_sub=""
+
+  if [[ "$dry" == "1" ]]; then
+    # Never mkdir in dry-run mode. Compare with the latest existing snapshot
+    # when available; otherwise ask rsync for a no-write preview of a new set.
+    local out rc n
+    # rsync cannot dry-run a regular-file source into a missing parent
+    # directory (it exits 3). If both the previous and destination files are
+    # absent, this is one new file; avoid invoking rsync and creating anything.
+    if [[ -z "$prevsub" && "$src_is_dir" -eq 0 && ! -e "$dest" && ! -L "$dest" ]]; then
+      DRY_RUN_TOTAL=$(( ${DRY_RUN_TOTAL:-0} + 1 ))
+      log "dry-run verify $src -> $dest: changed_lines=1 (new file)"
+      return 0
+    fi
+    out=$(mktemp)
+    if [[ -n "$prevsub" ]]; then
+      if sudo -n "$RSYNC_PRIV" verify "$src" "$prevsub" --dry-run >"$out" 2>&1; then
+        rc=0
+      else
+        rc=$?
+      fi
+    else
+      if sudo -n "$RSYNC_PRIV" backup "$src" "$dest" --dry-run >"$out" 2>&1; then
+        rc=0
+      else
+        rc=$?
+      fi
+    fi
+    if (( rc != 0 )); then
+      log "dry-run rsync failed for $src (rc=$rc)"
+      head -20 "$out" >&2
+      rm -f "$out"
+      return "$rc"
+    fi
+    n=$(wc -l <"$out")
+    rm -f "$out"
+    DRY_RUN_TOTAL=$(( ${DRY_RUN_TOTAL:-0} + n ))
+    log "dry-run verify $src -> ${prevsub:-$dest}: changed_lines=$n"
+    return 0
+  fi
+
+  # Real runs may create the destination. File sources need only their parent
+  # directory; directory sources need the destination directory itself.
+  if (( src_is_dir )); then
+    mkdir -p "$dest"
+  else
+    mkdir -p "$(dirname "$dest")"
+  fi
+  log "rsync $src -> $dest${link_sub:+ (link-dest $link_sub)} (as root via $RSYNC_PRIV)"
+  sudo -n "$RSYNC_PRIV" backup "$src" "$dest" ${link_sub:+"$link_sub"}
 }
 
 prune_snapshots() { # $1=snap_root $2=keep
@@ -147,23 +208,37 @@ prune_snapshots() { # $1=snap_root $2=keep
   fi
 }
 
-# Post-run verify: a dry-run re-rsync must report 0 files that would change.
-# WARN rather than fail: CIFS mtime granularity can produce false positives.
-# Same flags as sync_source (-rtL --modify-window=1) so the check is
-# consistent; runs as root via $RSYNC_PRIV for the same reason.
+# Post-run verify: a forced dry-run re-rsync must report 0 itemized changes.
+# FAIL rather than WARN: callers must not prune older snapshots until the new
+# snapshot passes. The wrapper always supplies -n and --itemize-changes.
 verify_snapshot() { # $1=dest_root $2...=sources
   local dest_root="$1"; shift
-  local src rel n total=0
+  local src rel out rc n total=0
   for src in "$@"; do
     rel="${src#"$DATA_ROOT"/}"
-    n=$(sudo -n "$RSYNC_PRIV" verify "$src" "$dest_root/$rel" | wc -l)
+    out=$(mktemp)
+    if sudo -n "$RSYNC_PRIV" verify "$src" "$dest_root/$rel" --dry-run >"$out" 2>&1; then
+      rc=0
+    else
+      rc=$?
+    fi
+    if (( rc != 0 )); then
+      log "post-run verify rsync failed for $rel (rc=$rc)"
+      head -20 "$out" >&2
+      rm -f "$out"
+      return "$rc"
+    fi
+    n=$(wc -l <"$out")
+    rm -f "$out"
     total=$((total + n))
+    log "verify $rel: changed_lines=$n"
   done
   if (( total == 0 )); then
-    log "post-run verify: PASS (0 changed files)"
-  else
-    log "post-run verify: WARN ($total files would still change — re-run or check CIFS mtime granularity)"
+    log "post-run verify: PASS (0 changed entries)"
+    return 0
   fi
+  log "post-run verify: FAIL ($total changed entries; snapshot retained; do not prune)"
+  return 1
 }
 
 # ── locking ────────────────────────────────────────────────────────────────

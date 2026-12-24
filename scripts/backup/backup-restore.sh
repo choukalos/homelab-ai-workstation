@@ -53,7 +53,7 @@ main() {
     local n
     n=$(sudo -n "$RSYNC_PRIV" restore "$src" "$DATA_ROOT" --dry-run | wc -l)
     log "dry-run: $n files would be copied/changed (no --delete: live files are never removed)"
-    log "=== restore DRY-RUN done (nothing written) — re-run with --apply to execute ==="
+    log "=== restore DRY-RUN done (no restore writes) — re-run with --apply to execute ==="
     return 0
   fi
 

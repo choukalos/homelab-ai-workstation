@@ -20,20 +20,20 @@ Lego share "backup"
 
 Track 1 covers all of `data/media` plus ComfyUI input/output/user/config and
 `custom_nodes`. Track 2's manifest covers the production rollback, retained
-Basalt/Qwen4/GGUF **model packs**, the live Ollama model store, and all ComfyUI
+Basalt/Qwen4/GGUF **model packs**, the Basalt v0.10/v0.9 engine runtimes,
+`cuda-libs`, the v0.9 archive, the live Ollama model store, and all ComfyUI
 model categories. Parent directories in the manifest ensure future downloads
-in those trees are picked up automatically. The Basalt engine/runtime trees
-are not currently in the manifest; see the 2026-12-24 scope audit in
-`docs/matrix_backup.md` before expanding it.
+in those trees are picked up automatically. Regular-file manifest entries are
+supported for archives. Basalt logs and the external `start-basalt.sh` symlink
+are excluded; the wrapper source is versioned in the homelab Git repository.
 
 Temporary/runtime trees are not backup sources: ComfyUI `run/` caches and
 `temp/`, logs, Hugging Face caches, Ollama private keys/partial downloads, and
-the local `/home/chuck/workspace` scratch tree. `run/media_jobs/` and
-`run/media_projects/` need a retention review because they can contain final
-deliverables as well as runtime state; do not back them up wholesale. The
-workspace has a separate daily
-30-day cleanup cron (`scripts/workspace-cleanup.sh`); it is distinct from the
-NAS `workspace` share used for canonical creative projects.
+the local `/home/chuck/workspace` scratch tree. Per Chuck's 2026-12-24 decision,
+`run/media_jobs/` and `run/media_projects/` are ignored for this backup work.
+The canonical NAS `workspace` creative store is also out of scope and will have
+its own backup path. The local workspace has a separate daily 30-day cleanup
+cron (`scripts/workspace-cleanup.sh`).
 
 Each snapshot mirrors the source path under `/home/chuck/data/`
 (e.g. `routine/2026-09-27/comfyui/basedir/models/tts/`), so restore is a
@@ -52,7 +52,8 @@ only the delta consumes space. Pruning is a plain `rm -rf` (hardlink-safe).
 | `backup-restore.sh` | restore a snapshot (dry-run by default, `--apply` to execute) |
 | `backup-setup.sh` | **one-time root setup**: fstab + mount + capacity check + wrapper install |
 | `lego-backup-rsync` | privileged rsync wrapper (installed to `/usr/local/sbin`, root-owned) |
-| `model_manifest.txt` | the durable model list (parent directories included for future downloads) |
+| `model_manifest.txt` | the durable model list (directories and regular-file archives) |
+| `test_backup_lib.sh` | mocked regression tests for dry-run, verification, and file sources |
 
 ## First-time setup (once, as root)
 
@@ -86,17 +87,27 @@ wrapper (below).
 ```
 
 - Logs: `~/.local/state/backup/backup.log` (every run), `cron.log` (cron).
-- Every run logs: free-space check, per-source rsync, prune, and a
-  **post-run verify** (dry-run re-rsync must report 0 changed files; a WARN
-  means re-run or check CIFS mtime granularity).
-- Monthly restore drill (per the plan): pick one small file from a snapshot,
-  `sha256sum` it against the live source.
-- **Dry-run caveat (found 2026-12-24):** the scripts' `--dry-run` still calls
-  `mkdir -p` for each destination, so it can create empty dated trees despite
-  its “nothing written” message. Use the privileged wrapper's read-only
-  `verify <src> <dest>` command for a true no-write comparison. Removing the
-  empty directories created by the audit was confirmed safe; fixing the script
-  and adding a regression test requires approval.
+- Every run logs: free-space check, per-source rsync, a **post-run verify**,
+  then pruning. Verification uses forced dry-run rsync with `--itemize-changes`;
+  any mismatch fails the run and leaves all older snapshots untouched.
+- `--dry-run` creates no destination directories or files and logs per-source
+  plus total `changed_lines`. It compares with the latest existing snapshot;
+  with no snapshot, it previews a new set without writing. For a new regular-file
+  archive with no destination file, it reports one changed entry directly because
+  rsync cannot target a missing parent directory in file-source dry-run mode.
+- Monthly restore drill: use a temporary local restore target, never overwrite
+  live data, and `sha256sum` a small file against the source. Run the mocked
+  regression suite with `./test_backup_lib.sh`.
+- **Deployment note (2026-12-24):** the repo wrapper is updated, but the
+  root-owned `/usr/local/sbin/lego-backup-rsync` must be replaced before live
+  runs. Install it with:
+  `sudo install -m 755 -o root -g root scripts/backup/lego-backup-rsync /usr/local/sbin/lego-backup-rsync`.
+  Do not run live backup/verify commands until that installation is complete.
+  The preflight now requires the `lego-backup-rsync-2` version handshake and
+  fails closed for an old or unknown wrapper.
+- **Retention:** `MODELS_KEEP=2` is unchanged pending Chuck's confirmation of
+  whether “one copy” means one current model set or one retained snapshot.
+  Changing it to `1` prunes the previous snapshot after a successful verify.
 - Locking: `flock` prevents overlapping runs of the same track.
 - Restore is **additive** (no `--delete`): it never removes live files that
   are absent from the snapshot.
@@ -177,8 +188,9 @@ Mitigations baked into the scripts:
 
 - **rsync quick check is mtime+size.** A file modified within the same second
   as the previous snapshot with identical size would be treated as unchanged.
-  Negligible for weekly runs; if it ever matters, add `--checksum` to
-  `sync_source` (full-read cost on the current model set).
+  The itemized verifier uses the same quick-check semantics; adding
+  `--checksum` would provide content comparison at a full-read cost on the
+  current model set and requires a separate performance decision.
 - **checkpoints (6 GB) are INCLUDED** in the model manifest as a safe-side
   decision from 2026-09-26. Remove its manifest line to exclude.
 - **Plaintext on a LAN-only NAS** was accepted as a risk on 2026-09-27. If Lego

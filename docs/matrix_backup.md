@@ -81,13 +81,18 @@ few GB on the first expanded run, then only the weekly delta.
 Manifest-driven: `scripts/backup/model_manifest.txt` lists the durable model
 paths; the script rsyncs exactly those, same `--link-dest` rotation. The 2026-12-22
 refresh covers the production rollback, retained Basalt/Qwen4/GGUF experiment
-packs, the live Ollama model store, and all ComfyUI model categories:
+packs, the Basalt v0.10/v0.9 engine runtimes and v0.9 archive, `cuda-libs`,
+the live Ollama model store, and all ComfyUI model categories:
 
 | Path | Contents |
 |---|---|
 | `data/models/hub/models--unsloth--Qwen3.8-27B-NVFP4` | production rollback / legacy daily |
 | `data/models/hub/models--cyankiwi--gemma-4-26B-A4B-it-AWQ-4bit` | live Ollama light model cache |
 | `data/models/basalt/models` | all downloaded Basalt packs and metadata |
+| `data/models/basalt/basalt-v0.10.0-linux-x64/` | current Basalt engine/runtime |
+| `data/models/basalt/basalt-v0.9.0-linux-x64/` | retained rollback engine/runtime |
+| `data/models/basalt/basalt-v0.9.0-linux-x64.tar.gz` | rollback archive (regular-file manifest entry) |
+| `data/models/basalt/cuda-libs/` | runtime dependency bundle |
 | `data/models/qwen4-35b-a3b-fp8` | retained FP8 experiment / former daily |
 | `data/models/qwen4-35b-a3b-q8_0` | retained Q8 experiment weights pending deletion decision |
 | `data/models/gguf` | retained GGUF/Flash-Next experiment weights |
@@ -95,64 +100,66 @@ packs, the live Ollama model store, and all ComfyUI model categories:
 | `data/comfyui/basedir/models` | all image, video, audio, TTS, LoRA, VAE, checkpoint, and other ComfyUI models |
 
 Parent directories are intentional: future downloads in these trees are
-picked up automatically. The source is approximately 700 GB before HF-hub
-snapshot symlinks are dereferenced; rsync `-L` can make the NAS footprint
-larger because CIFS cannot store those symlinks. `MODELS_MIN_FREE_GB=1000`
-provides conservative headroom. Retention remains the last 2 model snapshots.
+picked up automatically. Regular-file entries are supported for archives;
+file sources do not use directory `--link-dest` optimization. The source is
+approximately 700 GB before HF-hub snapshot symlinks are dereferenced; rsync
+`-L` can make the NAS footprint larger because CIFS cannot store those
+symlinks. `MODELS_MIN_FREE_GB=1000` provides conservative headroom. Retention
+remains the last 2 model snapshots pending Chuck's clarification of “one
+copy”; changing to 1 will prune the previous snapshot after a successful verify.
 
 **Excluded / temporary:** the re-downloadable Hugging Face cache
 (`data/huggingface/` and non-manifest hub entries), top-level Ollama private
 keys and partial downloads, ComfyUI `run/` caches/virtualenvs and `temp/`,
-logs, and the local `/home/chuck/workspace` scratch tree. The Basalt engine
-and runtime directories are also outside the current Track 2 manifest; see
-the audit below. The local workspace is cleaned by the daily
-`scripts/workspace-cleanup.sh` cron after 30 days; it is distinct from the
-NAS `workspace` share used for canonical creative projects.
+logs, and the local `/home/chuck/workspace` scratch tree. Per Chuck's
+2026-12-24 decision, `run/media_jobs/` and `run/media_projects/` are ignored
+for this backup work. Basalt logs and the external `start-basalt.sh` symlink
+are also excluded; the wrapper source is versioned in the homelab Git repo.
+The canonical NAS `workspace` creative store is out of scope and will have a
+separate backup path. The local workspace is cleaned by the daily
+`scripts/workspace-cleanup.sh` cron after 30 days.
 
 ## Verification
 
-- Every run: rsync exit code + dry-run diff count logged to
+- Every run logs rsync exit codes and per-source itemized dry-run counts to
   `~/.local/state/backup/backup.log` (+ `cron.log` for the cron run).
-- Post-run verify: a dry-run re-rsync must report **0 files that would
-  change** (WARN otherwise — CIFS mtime granularity can false-positive;
-  re-run is cheap thanks to hardlink rotation).
-- Monthly: restore drill — pull one small file from a snapshot,
-  sha256-compare against source. (Done 2026-09-26 and 2026-09-27: MD5 match
-  on routine + models spot-checks, incl. a 3.5 GB safetensors file.)
-- **2026-12-24 audit:** the read-only privileged `verify` command against the
-  2026-12-22 snapshots reported `changed_lines=0` for all six routine sources
-  and all eight model manifest sources. SHA-256 spot checks matched for
-  `media/audio/style_refs_pd/PROVENANCE.md` (routine) and
-  `models/basalt/models/SHA256SUMS` (models). These checks cover the existing
-  tracks; they do not prove coverage of the exclusions below.
-- **Dry-run issue found and contained:** the backup scripts' own `--dry-run`
-  exits 0 but `sync_source` still calls `mkdir -p`, creating empty destination
-  directories despite the “nothing written” message. The two empty 2026-12-24
-  trees created by the audit were confirmed to contain no files/symlinks and
-  were removed. The read-only `verify` results above are the valid comparison;
-  a code fix and regression test for dry-run destination creation remain
-  approval-gated.
+- Post-run verify uses a **forced** rsync dry-run with `--itemize-changes`.
+  Any mismatch fails the run; pruning happens only after a zero-change verify,
+  so a bad new snapshot cannot cause older snapshots to be deleted.
+- `--dry-run` creates no destination directories or files and reports
+  per-source and total `changed_lines`. It compares with the latest existing
+  snapshot, or previews a new set when no snapshot exists.
+- Monthly: restore drill into a temporary local target, never over live data;
+  sha256-compare a small file against source. The mocked regression suite is
+  `scripts/backup/test_backup_lib.sh`.
+- **2026-12-24 verifier correction:** the earlier `changed_lines=0` output is
+  not valid read-only evidence. The old wrapper's `verify` mode did not force
+  `-n` and did not request itemized output, so it could perform a real rsync
+  when called without `--dry-run`. SHA-256 spot checks matched at the time, but
+  they do not cure that defect. A fresh snapshot must be verified after the
+  corrected wrapper is installed. The preflight rejects old/unknown wrapper
+  versions instead of risking a false zero-change verification.
+- **Dry-run fix:** the repo implementation no longer calls `mkdir` in dry-run
+  mode. The two empty 2026-12-24 trees created by the earlier audit were
+  confirmed empty and removed. The root-owned installed wrapper still needs
+  the corrected repo version before live backup/verify commands are run.
 
-### 2026-12-24 uncovered-data review
+### 2026-12-24 scope decisions and implementation status
 
-| Area | Approximate size | Classification / remaining action |
-|---|---:|---|
-| `data/models/basalt/basalt-v0.10.0-linux-x64/` | 338 MB | Basalt runtime needed for the current deployment; not in Track 2. Approve adding the runtime or explicitly accept re-download/rebuild. |
-| `data/models/basalt/basalt-v0.9.0-linux-x64/` + v0.9.0 archive | 253 MB + 97 MB | Retained rollback runtime; currently uncovered. Decide whether to include with the Basalt runtime scope. |
-| `data/models/basalt/cuda-libs/` | 532 MB | Runtime dependency bundle; currently uncovered. Include only with an approved runtime scope or document re-download/rebuild. |
-| `data/comfyui/run/media_jobs/` | 7.5 GB | Contains job state and potentially final M4B/MP4 artifacts; not all durable. Review and promote selected deliverables or define a narrow backup. |
-| `data/comfyui/run/media_projects/` | 824 MB | Legacy/local project records and caches; canonical projects live on the NAS workspace share. Confirm whether any local records are still needed. |
-| `data/comfyui/run/venvs`, `uv_cache`, `venv`, `ACE-Step-1.5` | about 62 GB combined | Re-buildable runtime/cache data; intentionally excluded. |
-| HF Lorbus Qwen3.6 cache | 17.7 GB | Retired/re-downloadable model cache, not a durable original; no backup expansion recommended without an explicit offline-retention decision. |
-| Ollama top-level blobs | 8.9 GB across 17 files | Partial downloads, not completed model blobs; intentionally excluded. |
-| `data/models/llama-bin/` | 1.8 GB | Re-downloadable runtime binaries; currently uncovered. Include only if rollback requires an offline copy. |
+| Area | Decision / status |
+|---|---|
+| `data/models/basalt/basalt-v0.10.0-linux-x64/` | **INCLUDED** in Track 2 for the current deployment. |
+| `data/models/basalt/basalt-v0.9.0-linux-x64/` + v0.9.0 archive | **INCLUDED** for rollback; the archive is a regular-file manifest entry. |
+| `data/models/basalt/cuda-libs/` | **INCLUDED** as part of the approved runtime scope. |
+| `data/comfyui/run/media_jobs/` and `run/media_projects/` | **IGNORED** per Chuck's 2026-12-24 decision; no wholesale backup. |
+| Canonical NAS `workspace` creative store | **OUT OF SCOPE**; it will have its own backup path. |
+| HF caches, Ollama partials, runtime caches/virtualenvs, logs | **EXCLUDED** as re-downloadable/runtime data. |
+| `data/models/basalt/start-basalt.sh` | **EXCLUDED** external symlink; its source is versioned in the homelab Git repo. |
 
-The remaining Lego-only backup decisions are therefore the Basalt
-engine/runtime scope, the media-job retention decision, and any explicit
-offline-retention choice for otherwise re-downloadable data. Do not add the
-large cache/run trees wholesale. The canonical NAS `workspace` creative store
-also needs a separate Lego-side protection decision if a second copy is
-required; it is not covered by these Matrix→Lego tracks.
+The remaining operator steps are to install the corrected root-owned wrapper,
+confirm whether “one copy” means one current model set or one retained
+snapshot (`MODELS_KEEP=1` would prune the previous snapshot), run a fresh
+verified model backup, and perform a temporary-target restore drill.
 
 ## Decisions
 

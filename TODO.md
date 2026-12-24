@@ -31,28 +31,27 @@ been scheduled. The old upstream-PR watch checklist is retired.
 ## Lego backup — Matrix to Lego only
 
 The existing tracks are live: weekly routine snapshots and on-demand model
-snapshots on Lego. The 2026-12-24 read-only verification found zero changed
-files for all covered sources against the 2026-12-22 snapshots. Details and exclusions are in
-`docs/matrix_backup.md`.
+snapshots on Lego. The approved 2026-12-24 scope adds the Basalt v0.10/v0.9
+runtimes, `cuda-libs`, and the v0.9 archive; media-job artifacts and the
+canonical workspace store are excluded. The repo now has no-destination-write
+dry-run, forced dry-run verification, itemized counts, and verify-before-prune
+logic.
+The earlier zero-line verifier output was invalid and must not be relied on;
+see `docs/matrix_backup.md`.
 
-- [ ] Review and approve Track 2 scope for the Basalt engine/runtime. The
-      manifest currently covers `data/models/basalt/models` (the packs), but
-      not `basalt-v0.10.0-linux-x64/`, the v0.9.0 rollback tree/archive,
-      `cuda-libs/`, or the launch wrapper/logs. No NAS writes were made during
-      the audit.
-- [ ] Decide whether selected `data/comfyui/run/media_jobs/` final artifacts
-      (about 7.5 GB) and `run/media_projects/` records (about 824 MB) are
-      durable. Promote selected deliverables to `data/media/` or define a
-      narrow backup scope; do not back up the run caches, virtualenvs, HF
-      caches, or Ollama partial downloads by default.
+- [ ] **Install the corrected privileged wrapper:** replace the root-owned
+      `/usr/local/sbin/lego-backup-rsync` with the repo version using
+      `sudo install -m 755 -o root -g root scripts/backup/lego-backup-rsync /usr/local/sbin/lego-backup-rsync`.
+      This account has no passwordless sudo for installation.
+- [ ] **Confirm model retention:** clarify whether “one copy” means one current
+      model set or one retained snapshot. `MODELS_KEEP=2` is unchanged for now;
+      setting it to `1` prunes the previous snapshot after a successful verify.
+- [ ] **Create and verify a recent Lego model snapshot** after the wrapper is
+      installed, then perform a temporary-target restore drill. Do not run live
+      backup/verify commands with the old installed wrapper.
 - [ ] Optional operator cleanup on Lego: keep/delete decisions for the old
       machine-backup directories and recycle contents. This is not a blocker
       for the Matrix→Lego snapshots; `#recycle` remains excluded.
-- [ ] **Approval-gated code fix:** `sync_source` currently calls `mkdir -p`
-      even for `--dry-run`, creating empty destination trees despite the
-      script's “nothing written” message. Avoid destination creation in dry-run
-      mode and add a regression check; no backup code behavior was changed in
-      this cleanup.
 - [ ] Continue the normal weekly/on-demand snapshot schedule and monthly
       restore drill. Routine operation is documented in
       `scripts/backup/README.md`.

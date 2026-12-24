@@ -6,8 +6,7 @@
 # 2 snapshots (current + previous model set for rollback).
 #
 # Usage: backup-models.sh [--dry-run]
-#   --dry-run: rsync no-op (still verifies setup, mount, and free space; the
-#   current sync_source mkdir side effect is documented in backup/README.md).
+#   --dry-run: no destination creation or writes; reports itemized changes.
 
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,7 +34,7 @@ load_manifest() {
   (( ${#SOURCES[@]} > 0 )) || die "manifest is empty: $MANIFEST_FILE"
   for s in "${SOURCES[@]}"; do
     [[ "$s" == "$DATA_ROOT"/* ]] || die "manifest path not under $DATA_ROOT: $s"
-    [[ -d "$s" ]] || die "manifest source missing: $s"
+    [[ -e "$s" || -L "$s" ]] || die "manifest source missing: $s"
   done
 }
 
@@ -62,7 +61,11 @@ main() {
   require_free_space "$BACKUP_ROOT" "$MODELS_MIN_FREE_GB" "$TRACK"
 
   today=$(date +%F)
-  prev="$(prev_snapshot "$SNAP_ROOT" "$today")"
+  if [[ $DRY_RUN -eq 1 ]]; then
+    prev="$(latest_snapshot "$SNAP_ROOT")"
+  else
+    prev="$(prev_snapshot "$SNAP_ROOT" "$today")"
+  fi
   dest="$SNAP_ROOT/$today"
   local drylabel=""
   [[ $DRY_RUN -eq 1 ]] && drylabel=" (DRY-RUN)"
@@ -73,12 +76,14 @@ main() {
   done
 
   if [[ $DRY_RUN -eq 1 ]]; then
-    log "=== $TRACK DRY-RUN done (nothing written) ==="
+    log "=== $TRACK DRY-RUN done (total changed_lines=${DRY_RUN_TOTAL:-0}; no destination writes) ==="
     return 0
   fi
 
+  if ! verify_snapshot "$dest" "${SOURCES[@]}"; then
+    die "post-run verification failed; snapshot $dest retained and no snapshots pruned"
+  fi
   prune_snapshots "$SNAP_ROOT" "$MODELS_KEEP"
-  verify_snapshot "$dest" "${SOURCES[@]}"
   log "=== $TRACK backup done ==="
 }
 

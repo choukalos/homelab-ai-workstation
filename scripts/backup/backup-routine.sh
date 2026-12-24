@@ -6,12 +6,13 @@
 #   data/comfyui/basedir/{input,output,user,config,custom_nodes}
 # Excluded by construction: ComfyUI run/temp (runtime/14-day retention),
 # data/logs, homelab repo (on GitHub), model caches (Track 2), and the
-# temporary /home/chuck/workspace tree (daily cleanup cron). run/media_jobs and
-# run/media_projects need a separate retention decision; do not add them here
-# wholesale because they contain caches and runtime state as well as artifacts.
+# temporary /home/chuck/workspace tree (daily cleanup cron). Per Chuck's
+# 2026-12-24 decision, run/media_jobs and run/media_projects are excluded from
+# this backup work; the canonical NAS workspace store has a separate backup path.
 #
 # Snapshot: $BACKUP_ROOT/routine/YYYY-MM-DD/ (hardlink rotation, keep 4).
 # Usage: backup-routine.sh [--dry-run]
+#   --dry-run: no destination creation or writes; reports itemized changes.
 
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,7 +44,11 @@ main() {
   require_free_space "$BACKUP_ROOT" "$ROUTINE_MIN_FREE_GB" "$TRACK"
 
   today=$(date +%F)
-  prev="$(prev_snapshot "$SNAP_ROOT" "$today")"
+  if [[ $DRY_RUN -eq 1 ]]; then
+    prev="$(latest_snapshot "$SNAP_ROOT")"
+  else
+    prev="$(prev_snapshot "$SNAP_ROOT" "$today")"
+  fi
   dest="$SNAP_ROOT/$today"
   local drylabel=""
   [[ $DRY_RUN -eq 1 ]] && drylabel=" (DRY-RUN)"
@@ -54,12 +59,14 @@ main() {
   done
 
   if [[ $DRY_RUN -eq 1 ]]; then
-    log "=== $TRACK DRY-RUN done (nothing written) ==="
+    log "=== $TRACK DRY-RUN done (total changed_lines=${DRY_RUN_TOTAL:-0}; no destination writes) ==="
     return 0
   fi
 
+  if ! verify_snapshot "$dest" "${SOURCES[@]}"; then
+    die "post-run verification failed; snapshot $dest retained and no snapshots pruned"
+  fi
   prune_snapshots "$SNAP_ROOT" "$ROUTINE_KEEP"
-  verify_snapshot "$dest" "${SOURCES[@]}"
   log "=== $TRACK backup done ==="
 }
 

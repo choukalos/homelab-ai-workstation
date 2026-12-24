@@ -1,18 +1,23 @@
 # model_manifest.txt — Track 2: durable model-weight set.
-# One absolute path per line; must live under $DATA_ROOT (/home/chuck/data).
-# Parent directories are intentional: newly downloaded packs/models in these
-# directories are included on the next run.
+# One absolute directory or regular-file path per line; must live under
+# $DATA_ROOT (/home/chuck/data). Parent directories are intentional: newly
+# downloaded packs/models in these directories are included on the next run.
 #
 # 2026-12-22 refresh: adds the Basalt packs, retained Qwen4/GGUF experiments,
 # the live Ollama model store, and all ComfyUI model categories. Excludes
 # runtime/temp data, caches, private keys, and partial downloads. Basalt
-# engine/runtime directories are outside this manifest; see docs/matrix_backup.md
-# for the 2026-12-24 scope audit before adding them.
+# engine/runtime directories and the v0.9 archive are included for deployment
+# and rollback; logs and the external start-basalt.sh symlink are excluded.
+# The wrapper source is versioned in the homelab Git repository.
 #
 # Existing production rollback: unsloth Qwen3.8-27B-NVFP4.
 /home/chuck/data/models/hub/models--unsloth--Qwen3.8-27B-NVFP4
 /home/chuck/data/models/hub/models--cyankiwi--gemma-4-26B-A4B-it-AWQ-4bit
 /home/chuck/data/models/basalt/models
+/home/chuck/data/models/basalt/basalt-v0.10.0-linux-x64
+/home/chuck/data/models/basalt/basalt-v0.9.0-linux-x64
+/home/chuck/data/models/basalt/basalt-v0.9.0-linux-x64.tar.gz
+/home/chuck/data/models/basalt/cuda-libs
 /home/chuck/data/models/qwen4-35b-a3b-fp8
 /home/chuck/data/models/qwen4-35b-a3b-q8_0
 /home/chuck/data/models/gguf
