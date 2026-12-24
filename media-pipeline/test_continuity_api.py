@@ -15,7 +15,7 @@ def test_dockerfile_copies_continuity_runtime_modules():
     copy_line = next(line for line in dockerfile.splitlines()
                      if line.startswith("COPY server.py "))
     tokens = copy_line.split()
-    for module in ("continuity.py", "continuity_runner.py", "continuity_matrix.py"):
+    for module in ("continuity.py", "continuity_runner.py", "continuity_matrix.py", "motion_qc.py"):
         assert module in tokens
 
 

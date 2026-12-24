@@ -1,5 +1,26 @@
 # media-pipeline CHANGELOG
 
+## 2026-12-24 — native motion tests and deterministic QC (branch-only; not deployed)
+
+Added `motion_qc.py`, generic `POST /motion_qc`, and continuity motion options.
+The native one-window helper preserves Wan-fast 81-frame/16 fps and LTXV
+97-frame/25 fps defaults, with zero overlap and optional Wan FLF2V. Prompt
+contract v4 adds direction, constant-velocity, opposite-direction, and
+no-orbit/rotation/reversal/camera-movement constraints. Motion-enabled prompts
+use v4; unchanged motion-disabled prompts retain the legacy v3 fingerprint.
+Deterministic CPU QC
+supports tight-region template tracking or frame-difference fallback and writes
+a diagnostic report without visual approval. Continuity resume reruns QC only
+when tracking/threshold settings change; prompt-affecting changes use the render
+fingerprint. Ordinary existing draft/production MP4s can use the generic flow,
+while automatic motion QC remains specific to continuity jobs.
+
+The new endpoint is confined to approved media roots and has a 1 MiB request
+cap. Verification: **197 media-pipeline tests plus 18 subtests passed**, including
+**67 focused continuity/motion tests**. No GPU render, Matrix deployment,
+Thor change, or public exposure was performed. See
+`docs/matrix_motion_qc.md` for the API and compatibility boundary.
+
 ## 2026-12-24 — single continuous motion QA completed; owner feedback recorded (no code deployment)
 
 - Tested the owner-selected single continuous 161-frame Wan-fast render through

@@ -4,6 +4,7 @@
 - Date: 2026-12-23; QA addendum updated 2026-12-24
 - Builds on: `docs/matrix_video_continuity_phase1a.md` (pure planner/QC planner)
 - Final deployed code: merged mainline with prompt contract v3, deployed 2026-12-23 23:00 UTC; live baseline evidence: `docs/matrix_video_continuity_qa_2026-12-23.md`
+- Branch-only follow-up: `task/motion-qc-native-20261224` adds native-length motion-test manifests, prompt contract v4, and deterministic `/motion_qc`; it is **not deployed**. See `docs/matrix_motion_qc.md` for ordinary draft/production-video compatibility and the visual-review boundary.
 - Current deployment: continuity prompt contract v3 (including explicit-start boundary disambiguation) and execution-fingerprint hardening are deployed; the 2026-12-24 single-render QA caused no code change or service rebuild. See `docs/matrix_video_continuity_motion_qa_2026-12-24.md`.
 - Scope: targeted Matrix rebuild and synthetic two-window Wan-fast QA only; Thor, real books, cloud TTS, and public publishing remain separate
 

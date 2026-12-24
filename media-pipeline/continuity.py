@@ -12,12 +12,17 @@ import math
 import re
 
 import workflows as wf
+import motion_qc as mqc
 
 SCHEMA_VERSION = 1
 # Increment when compose_prompt() changes in a way that can affect rendered
 # artifacts. The runner includes this in execution fingerprints so a prompt
 # contract update cannot silently reuse windows produced by an older prompt.
-PROMPT_VERSION = 3
+PROMPT_VERSION = 4
+# Motion-disabled prompts are byte-for-byte unchanged from contract v3. Keep
+# their execution fingerprint stable so deploying v4 does not cause GPU rerenders.
+# If non-motion prompt text changes, increment LEGACY_PROMPT_VERSION as well.
+LEGACY_PROMPT_VERSION = 3
 MAX_WINDOWS = 100
 MAX_EARLY_OBJECTS = 32
 MAX_PROMPT_CHARS = 16000
@@ -191,6 +196,10 @@ def validate_manifest(manifest: dict) -> dict:
         raise ContinuityError("boundary_mode currently supports duplicate_remove only")
     result["boundary_mode"] = boundary_mode
     result["polish"] = _normalize_polish(result.get("polish"), result["fps"])
+    raw_motion = result.get("motion")
+    result["motion"] = mqc.normalize_options(
+        raw_motion if raw_motion is not None else {"enabled": False},
+        default_enabled=True, require_direction=True)
 
     if model in ("wan14b", "wan14b_fast"):
         if (result["width"], result["height"]) not in wf.WAN_RESOLUTIONS:
@@ -243,7 +252,7 @@ def reset_execution(manifest: dict) -> dict:
 def create_manifest(*, scene_id: str, subject: str, windows: list, model: str | None = None,
                     reference_keyframe: str | None = None, width=None, height=None,
                     frames=None, fps=None, seed: int = 42, overlap_frames: int = 1,
-                    polish: dict | None = None) -> dict:
+                    polish: dict | None = None, motion: dict | None = None) -> dict:
     """Build a normalized manifest, filling only existing model-native defaults."""
     if model is None:
         model = wf.SHOT_MODEL_DEFAULT
@@ -284,9 +293,41 @@ def create_manifest(*, scene_id: str, subject: str, windows: list, model: str | 
         "overlap_frames": overlap_frames,
         "boundary_mode": BOUNDARY_MODE,
         "polish": polish,
+        "motion": motion,
         "windows": normalized_windows,
     }
     return validate_manifest(manifest)
+
+
+def create_native_motion_manifest(*, scene_id: str, subject: str,
+                                  reference_keyframe: str, direction: str,
+                                  action: str, steady_hold: str, model: str = "wan14b_fast",
+                                  previous_end: str = "", track_region=None,
+                                  constraints=None, end_keyframe=None, width=None,
+                                  height=None, fps=None, seed: int = 42) -> dict:
+    """Create a one-window, native-length motion-QA manifest.
+
+    Wan defaults are 81 frames at 16 fps; LTXV uses its own native 97-frame
+    default.  FLF2V remains available for Wan when an explicit end image is
+    supplied.  This helper changes no renderer or model settings.
+    """
+    if not isinstance(model, str) or model.strip().lower() not in wf.SHOT_MODEL_DEFAULTS:
+        raise ContinuityError(f"unknown continuity model {model!r}")
+    model = model.strip().lower()
+    defaults = wf.SHOT_MODEL_DEFAULTS[model]
+    return create_manifest(
+        scene_id=scene_id, subject=subject, reference_keyframe=reference_keyframe,
+        model=model, width=defaults["width"] if width is None else width,
+        height=defaults["height"] if height is None else height,
+        frames=defaults["frames"], fps=defaults["fps"] if fps is None else fps,
+        seed=seed, overlap_frames=0,
+        motion={"enabled": True, "direction": direction, "track_region": track_region,
+                "constraints": constraints or []},
+        windows=[{
+            "id": "motion_001", "action": action, "steady_hold": steady_hold,
+            "previous_end": previous_end, "end_keyframe": end_keyframe,
+        }],
+    )
 
 
 def compose_prompt(manifest: dict, window: dict) -> str:
@@ -301,6 +342,15 @@ def compose_prompt(manifest: dict, window: dict) -> str:
         "preserve its exact subject pose, position, scale, orientation, and background.",
         "Maintain consistent subject identity, screen direction, and motion across windows.",
     ]
+    motion = manifest.get("motion") or {}
+    if motion.get("enabled"):
+        direction = motion["direction"]
+        lines.extend([
+            f"Motion direction: {direction}. Maintain constant velocity in that direction throughout the clip.",
+            "Motion constraints: no orbiting, no object rotation, no direction reversal, and no camera movement.",
+            f"Do not move {mqc.OPPOSITE_DIRECTION[direction]}; keep the moving object in the established screen region.",
+        ])
+        lines.extend(f"Motion constraint: {item}" for item in motion.get("constraints", []))
     if window.get("index", 1) > 1:
         if window.get("start_keyframe"):
             lines.append(

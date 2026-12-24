@@ -179,3 +179,8 @@ class MatrixContinuityExecutor:
     def probe_video(self, path: str) -> dict:
         s = self._server()
         return s._probe_summary(self._resolve_artifact(path))
+
+    def motion_qc(self, source: str, options: dict, *, step_id: str) -> dict:
+        resolved = self._resolve_artifact(source)
+        payload = {**dict(options), "source": str(resolved)}
+        return self._run_child("motion_qc", payload, step_id)

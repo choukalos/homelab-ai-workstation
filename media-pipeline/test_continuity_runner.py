@@ -76,6 +76,15 @@ class FakeExecutor:
         self.calls.append(("probe", path))
         return copy.deepcopy(self.probe)
 
+    def motion_qc(self, source, options, *, step_id):
+        self.calls.append(("motion_qc", step_id, source, copy.deepcopy(options)))
+        report = "/artifacts/final-motion.json"
+        self.artifacts.add(report)
+        return {"job_id": step_id, "output": {
+            "report": report, "motion_status": "passed", "method": "template_tracker",
+            "frames_analyzed": 5, "visual_review": "pending_visual_review",
+        }}
+
 
 def manifest(*, windows=None):
     return c.create_manifest(
@@ -173,9 +182,20 @@ def test_missing_saved_artifact_invalidates_that_window_and_downstream():
     assert result["manifest"]["windows"][1]["status"] == "done"
 
 
+def test_legacy_motion_disabled_signature_matches_v3_contract():
+    plan = c.validate_manifest(manifest())
+    expected_global = {
+        key: plan.get(key) for key in cr._GLOBAL_SIGNATURE_FIELDS
+    }
+    expected_global["prompt_version"] = c.LEGACY_PROMPT_VERSION
+    assert cr._execution_signatures(plan)["global"] == cr._signature(expected_global)
+
+
 def test_prompt_contract_change_invalidates_saved_terminal_windows(monkeypatch):
     first = FakeExecutor()
-    cr.ContinuityRunner(first, run_qc=False).execute(manifest())
+    value = manifest()
+    value["motion"] = {"enabled": True, "direction": "right"}
+    cr.ContinuityRunner(first, run_qc=False).execute(value)
     saved = first.saved[-1]
     monkeypatch.setattr(c, "PROMPT_VERSION", c.PROMPT_VERSION + 1)
     executor = FakeExecutor()
@@ -187,6 +207,23 @@ def test_prompt_contract_change_invalidates_saved_terminal_windows(monkeypatch):
     assert [call for call in executor.calls if call[0] == "render"] == [
         ("render", "w1-render"), ("render", "w2-render"),
     ]
+
+
+def test_motion_disabled_resume_does_not_rerender_for_v4_prompt_contract(monkeypatch):
+    # Simulate artifacts produced by the old global v3 contract, then upgrade
+    # the module to v4 before resume. A global v4 fingerprint would rerender;
+    # the unchanged motion-disabled profile must retain the v3 fingerprint.
+    monkeypatch.setattr(c, "PROMPT_VERSION", c.LEGACY_PROMPT_VERSION)
+    first = FakeExecutor()
+    cr.ContinuityRunner(first, run_qc=False).execute(manifest())
+    saved = first.saved[-1]
+    monkeypatch.setattr(c, "PROMPT_VERSION", c.LEGACY_PROMPT_VERSION + 1)
+    executor = FakeExecutor()
+    executor.artifacts = set(first.artifacts)
+
+    result = cr.ContinuityRunner(executor, run_qc=False).execute(saved, resume=True)
+    assert result["resumed_windows"] == 2
+    assert not [call for call in executor.calls if call[0] in {"render", "assemble"}]
 
 
 def test_changed_earlier_window_invalidates_it_and_downstream_on_resume():
@@ -240,6 +277,38 @@ def test_qc_uses_previous_last_current_first_and_first_retained_frames():
     assert result["qc"]["technical"]["status"] == "passed"
     assert result["qc"]["technical"]["frame_count_verified"] is True
     assert result["visual_review"] == "pending_visual_review"
+
+
+def test_motion_profile_attaches_diagnostic_qc_without_visual_pass():
+    executor = FakeExecutor()
+    value = manifest()
+    value["motion"] = {"enabled": True, "direction": "right"}
+    result = cr.ContinuityRunner(executor).execute(value)
+
+    motion_calls = [call for call in executor.calls if call[0] == "motion_qc"]
+    assert len(motion_calls) == 1
+    assert motion_calls[0][2] == "/artifacts/assemble.mp4"
+    assert result["qc"]["motion"]["motion_status"] == "passed"
+    assert result["qc"]["motion"]["visual_review"] == "pending_visual_review"
+    assert result["visual_review"] == "pending_visual_review"
+
+
+def test_tracking_threshold_change_reruns_qc_without_rerendering():
+    first = FakeExecutor()
+    value = manifest()
+    value["motion"] = {"enabled": True, "direction": "right", "threshold": 18}
+    cr.ContinuityRunner(first).execute(value)
+    saved = first.saved[-1]
+    saved["motion"]["threshold"] = 20
+    second = FakeExecutor()
+    second.artifacts = set(first.artifacts)
+
+    result = cr.ContinuityRunner(second).execute(saved, resume=True)
+
+    assert result["resumed_windows"] == 2
+    assert result["assembly_reused"] is True
+    assert not [call for call in second.calls if call[0] in {"render", "assemble"}]
+    assert len([call for call in second.calls if call[0] == "motion_qc"]) == 1
 
 
 def test_polish_is_not_silently_ignored():

@@ -79,6 +79,7 @@ import audiobooks as ab
 import continuity as continuity
 import continuity_runner as continuity_runner
 import continuity_matrix as continuity_matrix
+import motion_qc as motion_qc_lib
 
 RUN_DIR = Path("/home/chuck/data/comfyui/run")
 JOB_DIR = RUN_DIR / "media_jobs"
@@ -247,6 +248,7 @@ AUDIOBOOK_JSON_BODY_BYTES = int(os.environ.get("AUDIOBOOK_JSON_BODY_BYTES", str(
 AUDIOBOOK_MULTIPART_OVERHEAD_BYTES = int(os.environ.get(
     "AUDIOBOOK_MULTIPART_OVERHEAD_BYTES", str(2 * 1024 * 1024)))
 CONTINUITY_MAX_BODY_BYTES = 8 * 1024 * 1024
+MOTION_QC_MAX_BODY_BYTES = 1024 * 1024
 
 
 @app.middleware("http")
@@ -255,6 +257,8 @@ async def _limit_audiobook_and_tts_body(request: Request, call_next):
     path = request.url.path
     if path == "/continuity":
         cap = CONTINUITY_MAX_BODY_BYTES
+    elif path == "/motion_qc":
+        cap = MOTION_QC_MAX_BODY_BYTES
     elif path not in ("/tts", "/audiobook", "/audiobook/upload"):
         return await call_next(request)
     else:
@@ -1883,6 +1887,82 @@ def _extract_even_frames(src, job, n: int, prefix: str = "qc"):
     return outs, pts
 
 
+def _resolve_motion_source(value) -> Path:
+    """Resolve a video only within the established read-only media roots."""
+    if not isinstance(value, (str, Path)) or len(str(value)) > 512:
+        raise ValueError("motion QC source must be a bounded media path")
+    src = _resolve_src(value)
+    roots = (RUN_DIR.resolve(), BASEDIR.resolve())
+    if not any(root == src or root in src.parents for root in roots):
+        raise ValueError("motion QC source must be inside the media run or basedir")
+    return src
+
+
+def _motion_frame_paths(src: Path, job: Path, max_frames: int):
+    """Sample a video evenly with ffmpeg and return PNGs plus source indices."""
+    probe = _probe_summary(src)
+    if not probe.get("width") or not probe.get("height") or not probe.get("duration_s"):
+        raise ValueError("motion QC source must be a decodable video")
+    total = probe.get("frames")
+    if not isinstance(total, int) or total < 2:
+        fps = probe.get("fps") or 0
+        if not fps:
+            raise ValueError("motion QC needs a video frame count or frame rate")
+        total = max(2, round(probe["duration_s"] * fps))
+    step = max(1, math.ceil(total / max_frames))
+    frame_dir = job / "motion_frames"
+    if frame_dir.is_symlink():
+        raise ValueError("motion frame directory must not be a symlink")
+    frame_dir.mkdir(parents=True, exist_ok=True)
+    for old in frame_dir.glob("frame_*.png"):
+        old.unlink()
+    pattern = frame_dir / "frame_%05d.png"
+    run_ffmpeg([
+        "-y", "-i", to_container_any(src), "-vf",
+        f"select=not(mod(n\\,{step})),scale={motion_qc_lib.ANALYSIS_WIDTH}:"
+        f"{motion_qc_lib.ANALYSIS_MAX_HEIGHT}:force_original_aspect_ratio=decrease",
+        "-vsync", "0", "-frames:v", str(max_frames), to_container(pattern),
+    ], timeout=1800)
+    paths = sorted(frame_dir.glob("frame_*.png"))
+    if len(paths) < 2:
+        raise ValueError("motion QC could not decode at least two frames")
+    indices = list(range(0, total, step))[:len(paths)]
+    return paths, indices, probe
+
+
+def flow_motion_qc(payload: dict, jid: str):
+    """CPU-only deterministic motion analysis for any approved video source."""
+    from PIL import Image
+
+    options = motion_qc_lib.normalize_options(
+        payload, default_enabled=True, require_direction=True)
+    if not options["enabled"]:
+        raise ValueError("motion QC must be enabled")
+    src = _resolve_motion_source(payload["source"])
+    job = JOB_DIR / jid
+    job.mkdir(parents=True, exist_ok=True)
+    paths, source_indices, probe = _motion_frame_paths(src, job, options["max_frames"])
+    images = []
+    for path in paths:
+        with Image.open(path) as image:
+            images.append(image.convert("RGB"))
+    report = motion_qc_lib.analyze_frames(images, options)
+    report["source_frame_indices"] = source_indices
+    report["video_probe"] = {
+        key: probe.get(key) for key in
+        ("width", "height", "fps", "frames", "duration_s", "video_codec")
+    }
+    output = job / "motion_qc.json"
+    ab.atomic_write_text(output, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    return {
+        "report": str(output), "motion_status": report["status"],
+        "method": report["method"], "frames_analyzed": report["frames_analyzed"],
+        "direction": report["direction"], "direction_score": report["direction_score"],
+        "reverse_fraction": report["reverse_fraction"],
+        "visual_review": "pending_visual_review",
+    }
+
+
 def flow_qc_montage(payload: dict, jid: str):
     """Films B3: clip QC montage (ffmpeg only). video -> n even-spaced frames
     (first/middle/last for n=3) -> a SINGLE hstack PNG with index labels, so one
@@ -3186,6 +3266,7 @@ FLOW_MAP = {
     "animatic": flow_animatic,
     "extract_frame": flow_extract_frame,
     "qc_montage": flow_qc_montage,
+    "motion_qc": flow_motion_qc,
     "montage": flow_montage,
     "montage_image": flow_montage_image,
     "upscale_image": flow_upscale_image,
@@ -3235,7 +3316,7 @@ def health():
         "features": ["assemble-duration-hold", "job-kill", "queue-summary",
                      "job-progress", "projects", "storyboard-pages",
                      "animatic", "extract-frame", "assemble-grade",
-                     "qc-montage", "montage", "lipsync",
+                     "qc-montage", "motion-qc", "montage", "lipsync",
                      "montage-image", "upscale-image", "separate-stems",
                      "audiobook", "audiobook-resume", "video-continuity"],
         # T4: ACE-Step duration cap (verified via audit; env-overridable).
@@ -4085,6 +4166,27 @@ async def api_extract_frame(payload: dict):
     with job_slot():
         jid = new_job("extract_frame", payload)
         enqueue_job(jid, "extract_frame", payload, {})
+    return {"job_id": jid}
+
+
+@app.post("/motion_qc")
+async def api_motion_qc(payload: dict):
+    """Submit deterministic motion analysis for an approved video source."""
+    if "source" not in payload:
+        raise HTTPException(400, "source is required")
+    try:
+        options = motion_qc_lib.normalize_options(
+            payload, default_enabled=True, require_direction=True)
+        if not options["enabled"]:
+            raise ValueError("motion QC must be enabled")
+        _resolve_motion_source(payload["source"])
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc))
+    payload = dict(payload)
+    payload.update(options)
+    with job_slot():
+        jid = new_job("motion_qc", payload)
+        enqueue_job(jid, "motion_qc", payload, {})
     return {"job_id": jid}
 
 

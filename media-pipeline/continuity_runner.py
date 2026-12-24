@@ -48,6 +48,7 @@ class ContinuityExecutor(Protocol):
     def qc_montage(self, source: str, *, step_id: str, n: int = 3) -> dict: ...
     def montage_images(self, images: list[str], *, step_id: str, cols: int) -> dict: ...
     def probe_video(self, path: str) -> dict: ...
+    def motion_qc(self, source: str, options: dict, *, step_id: str) -> dict: ...
 
 
 def _output(result: dict, step: str) -> dict:
@@ -109,7 +110,15 @@ def _execution_signatures(plan: dict) -> dict:
     global_values = {key: plan.get(key) for key in _GLOBAL_SIGNATURE_FIELDS}
     # Prompt text is derived, not stored as a signature field. Bind the prompt
     # contract explicitly so changing compose_prompt() invalidates old windows.
-    global_values["prompt_version"] = c.PROMPT_VERSION
+    motion = plan.get("motion") or {}
+    global_values["prompt_version"] = (
+        c.PROMPT_VERSION if motion.get("enabled") else c.LEGACY_PROMPT_VERSION)
+    # Only motion settings that alter the rendered prompt belong in the render
+    # signature.  Tracking/threshold changes rerun QC without a GPU re-render.
+    if motion.get("enabled"):
+        global_values["motion_prompt"] = _signature({
+            key: motion.get(key) for key in ("enabled", "direction", "constraints")
+        })
     window_values = []
     for window in plan["windows"]:
         values = {key: window.get(key) for key in _WINDOW_SIGNATURE_FIELDS}
@@ -416,7 +425,9 @@ class ContinuityRunner:
         results = {
             "status": "running", "source_video": final_video,
             "windows": [], "seams": [], "final": None, "probe": None,
-            "technical": None, "review_status": "pending_visual_review",
+            "technical": None, "motion": None,
+            "motion_options": copy.deepcopy(plan.get("motion", {})),
+            "review_status": "pending_visual_review",
         }
         plan["qc_results"] = results
         self._save(plan)
@@ -461,6 +472,23 @@ class ContinuityRunner:
             probe = self.executor.probe_video(final_video)
             results["probe"] = probe
             results["technical"] = self._check_probe(plan, probe)
+            if plan.get("motion", {}).get("enabled"):
+                step = "final-motion-qc"
+                motion_result = self._attempt(
+                    step, lambda: self.executor.motion_qc(
+                        final_video, plan["motion"], step_id=step))
+                motion_output = _output(motion_result, step)
+                report = motion_output.get("report")
+                if not isinstance(report, str) or not report.strip():
+                    raise ContinuityExecutionError(
+                        f"{step}: motion QC returned no report", step=step)
+                self._require_artifact(report, step)
+                # Motion metrics are diagnostic; they never become a visual
+                # pass and do not override the technical render result.
+                results["motion"] = {
+                    **motion_output, "report": report,
+                    "visual_review": "pending_visual_review",
+                }
             if results["technical"]["status"] == "passed":
                 results["status"] = "done"
             else:
@@ -514,6 +542,13 @@ class ContinuityRunner:
                 or qc["technical"].get("status") != "passed" \
                 or not isinstance(qc.get("probe"), dict):
             return False
+        if qc.get("motion_options") != plan.get("motion", {}):
+            return False
+        if plan.get("motion", {}).get("enabled"):
+            motion = qc.get("motion")
+            if not isinstance(motion, dict) or not motion.get("report") \
+                    or not self.executor.artifact_exists(motion["report"]):
+                return False
         groups = (
             ("windows", len(plan["windows"])),
             ("seams", max(0, len(plan["windows"]) - 1)),

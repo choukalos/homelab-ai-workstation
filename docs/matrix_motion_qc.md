@@ -1,0 +1,127 @@
+# Matrix native motion tests and deterministic motion QC
+
+**Status: implemented on `task/motion-qc-native-20261224`; branch-only, not deployed.**
+The live Matrix service still has continuity prompt contract v3. This document
+describes the implemented source changes; it does not claim that `/motion_qc` or
+prompt contract v4 is live.
+
+## What changed
+
+1. **Native-length motion-test manifests.** `continuity.create_native_motion_manifest()`
+   creates a one-window continuity plan with `overlap_frames=0` and the selected
+   model's native defaults. Wan/Wan-fast defaults to **81 frames at 16 fps**
+   (832×480); LTXV defaults to **97 frames at 25 fps** (768×512). Wan FLF2V is
+   available when an explicit `end_keyframe` is supplied; LTXV still rejects end
+   keyframes. The helper does not change a model, renderer, or run a render.
+2. **Clearer motion prompting.** With `motion.enabled=true`, prompt contract v4
+   adds the requested direction, constant-velocity language, prohibitions on
+   orbiting/rotation/reversal/camera movement, and the opposite direction. Caller
+   constraints are appended as bounded text. Motion-enabled prompts use v4 and
+   include prompt-affecting motion settings in the continuity execution
+   fingerprint. Unchanged motion-disabled prompts retain the legacy v3
+   fingerprint, avoiding unnecessary legacy GPU rerenders.
+3. **Deterministic CPU motion QC.** `motion_qc.py` analyzes sampled PIL frames
+   without GPU work or direct video/filesystem I/O. The server samples approved
+   videos with the existing ffmpeg/ffprobe tooling and writes
+   `<job>/motion_qc.json`. Continuity runs this check on its final video when
+   motion QC is enabled; ordinary video jobs can submit `/motion_qc` explicitly.
+
+## Generic HTTP flow
+
+```http
+POST /motion_qc
+Content-Type: application/json
+
+{
+  "source": "media_jobs/<existing-job>/final.mp4",
+  "direction": "right",
+  "track_region": [0.11, 0.34, 0.10, 0.15],
+  "max_frames": 120,
+  "threshold": 18
+}
+```
+
+`source` must identify an existing video under the established Matrix run or
+basedir roots. The endpoint returns the normal asynchronous `{"job_id": "..."}`;
+poll `GET /jobs/<job_id>`. A completed analysis job has an output containing
+`report`, `motion_status`, `method`, `frames_analyzed`, direction metrics, and
+`"visual_review": "pending_visual_review"`. **Job `done` means the analysis
+completed, not that the motion passed.** The JSON report's `status` can be
+`passed`, `failed`, or `inconclusive`.
+
+Options are bounded: `direction` is `right`, `left`, `up`, or `down`;
+`max_frames` is 4–240; `threshold` is 1–255; and `track_region` is normalized
+`[x, y, width, height]`. Omitting `track_region` selects the frame-difference
+fallback. A tight region around the moving subject is recommended for template
+tracking; a loose region containing mostly background can produce unreliable
+matches. The request body is capped at 1 MiB and source paths are confined to
+the approved media roots.
+
+The two analysis modes are:
+
+- **Template tracker:** zero-mean normalized cross-correlation in a bounded
+  search around the previous position. Flat/background-only matches are not
+  treated as confident tracks.
+- **Frame difference:** centroid of changed pixels between adjacent sampled
+  frames. This is a scene-motion proxy, most useful with a fixed camera and
+  background.
+
+The report contains sampled coordinates, source frame indices, direction score,
+reverse fraction, displacement metrics, probe summary, and limitations. It does
+not contain the continuity manifest, render prompt, or book text. The analysis
+raster and frame count are bounded to avoid unbounded CPU/memory work.
+
+## Continuity use
+
+A continuity manifest can carry the same motion options:
+
+```json
+{
+  "enabled": true,
+  "direction": "right",
+  "track_region": [0.11, 0.34, 0.10, 0.15],
+  "constraints": ["Keep the camera locked off"]
+}
+```
+
+For a native-length single-window test, use the helper or submit an equivalent
+one-window manifest with native `frames`/`fps` and zero overlap. With `run_qc=true`,
+the continuity runner adds the motion report to `qc.motion` after the final
+assembly. Motion metrics remain diagnostic: they never set `visual_review` to a
+pass and do not override the technical probe result. Changing only tracking or
+threshold settings reruns QC on resume; changing prompt-affecting settings uses
+the render execution fingerprint.
+
+## Does this work for ordinary draft and production videos?
+
+**For QC of an existing MP4: yes, by design.** `/motion_qc` accepts a normal
+decodable draft or production video from the approved media roots and does not
+require a new render. This is different from claiming live verification: the
+endpoint is not deployed yet, and the server-side ffmpeg sampling is covered by
+mocked tests. The deterministic analyzer was also exercised against the already
+archived 161-frame continuity video using its extracted frames.
+
+**For automatic continuity behavior: only the continuity flow gets it
+automatically.** Ordinary `/shots`, `/assemble`, draft, and production jobs do
+not automatically run motion QC; callers must submit `/motion_qc` after the
+existing video is produced. The native-length helper is a continuity-test
+convenience, not a change to ordinary shot rendering.
+
+**For guaranteed visual continuity: no.** Direction metrics are not identity,
+object-pop, cut, camera, or aesthetic review. Camera movement and background
+change can make the fallback inconclusive, and template tracking needs a useful
+region. A tight region, optical-flow/tracker improvements, or a separate visual
+review may still be needed. Thor/MCP wrappers, production call sites/UI, live
+deployment, and real-video QA remain separate work.
+
+No additional GPU render is needed just to analyze an existing video. Submitting
+a new native-length continuity render still requires the normal render approval.
+
+## Verification
+
+The isolated media-pipeline suite passed **197 tests plus 18 subtests**, including
+**67 focused continuity/motion tests**. Tests cover native defaults, FLF2V
+metadata, prompt constraints, option validation, steady motion, reversal,
+static/inconclusive results, even frame sampling, bounded rasters, source-path
+confinement, request caps, report persistence, and QC-only resume behavior. No
+GPU render, Matrix rebuild/restart, Thor change, or public deployment was performed.
