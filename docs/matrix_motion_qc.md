@@ -129,5 +129,33 @@ static/inconclusive results, even frame sampling, bounded rasters, source-path
 confinement, request caps, report persistence, and QC-only resume behavior. The
 targeted image build and `media_pipeline` recreate completed after the authorized
 interruption; no additional GPU render, Thor change, or public deployment was
-performed. The live health/route and source-hash checks passed; real-video
-motion analysis remains pending.
+performed. The live health/route and source-hash checks passed. The later paper-airplane
+attempt and the branch-only permission fix are recorded below; the fix has not
+been deployed or live-verified.
+
+## Follow-up — paper-airplane E2E and permission fix (2026-12-24)
+
+The paper-airplane keyframe, six continuity windows, and assembly completed.
+Assembly job `6cf95eb9a605` produced `media_jobs/6cf95eb9a605/final.mp4`
+(30.062 seconds, 481 frames, 832×480, 16 fps), and a full ffmpeg decode passed.
+Parent job `01aa331516ff` nevertheless ended in `error` because follow-up
+motion-QC children failed after assembly. This is a QC failure, not a render
+failure; the assembled artifact must be preserved.
+
+The failed motion jobs could not create PNG frames in the nested
+`motion_frames` directory: the orchestrator created it with orchestrator
+ownership, while ffmpeg runs as the ComfyUI user. Task branch
+`task/motion-qc-reliability-20261224` commit `c06e973` routes that directory
+through the confined writable-media helper, preserving symlink/root checks and
+the existing ComfyUI write-permission pattern. The full isolated suite passes
+**197 tests plus 18 subtests**, including the new writability regression
+assertion. The fix is **not deployed**; no new render was submitted for this
+diagnosis.
+
+After separate deployment authorization, the next checks are standalone motion
+QC on the existing assembled MP4 and resume of parent `01aa331516ff` so the
+completed windows/assembly are reused and QC is rerun. Visual QC of the
+paper-airplane sample failed review (abrupt framing/background changes, airplane
+size/silhouette changes, possible object pop, and cuts); publication remains
+blocked pending owner approval. A further render or fight/action sequence needs
+separate explicit approval.
