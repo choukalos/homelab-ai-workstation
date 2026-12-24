@@ -1,6 +1,6 @@
 # Basalt daily swap runbook
 
-> **Status: MATRIX VERIFIED 2026-12-21; THOR ALIAS STATE RE-VERIFIED 2026-12-24.**
+> **Status: MATRIX VERIFIED 2026-12-21; PROBES RECORDED 2026-12-24; Thor mounted-config and live failover checks remain open.**
 > Matrix is in `main` mode. The production primary on port 8000 is native
 > Basalt v0.10.0 serving `nemochonk-95b-mxfp4` (Mistral 5 Nano /
 > NemoChonk 95B-A7B Preview, MXFP4). The former qwen38 vLLM daily is retained
@@ -61,10 +61,14 @@ probe and an unauthenticated probe should return `200` and `401`, respectively.
 |---|---|
 | Authenticated Basalt `GET /v1/models` | `200`; only `nemochonk-95b-mxfp4` |
 | Harness LiteLLM `GET /v1/models` on LAN and public endpoints | `200`; includes `matrix-main`, `matrix-main-fast`, and `matrix-copywriter`; excludes both legacy aliases |
-| Harness `matrix-main` / `matrix-main-fast` one-token chat on both endpoints | `200` for each alias on each endpoint |
+| Harness `matrix-main` / `matrix-main-fast` one-token chat on both endpoints | `200` for each alias on each endpoint; the one-token `matrix-main` response had null content because of the token budget |
+| Harness `matrix-copywriter` chat | `200`; upstream `ollama/gemma4:31b`, with `x-litellm-attempted-fallbacks: 0` — this verifies the primary path, not failover |
+| Harness `matrix-main-fast` default versus explicit reasoning | Default returned `reasoning_content` (15 reasoning tokens in the small probe) despite `supports_reasoning: false`; explicit `reasoning_effort: "none"` returned zero reasoning tokens |
 | Harness legacy `matrix-coder` / `matrix-coder-fast` chat on both endpoints | `403` `permission_error` / `Model is blocked` |
 
-The live proxy is authoritative. The Matrix checkout contains applied commits
+No failover was forced. The available key receives `401` on the LiteLLM admin
+fallback/router metadata endpoints, and SSH to Thor (`192.168.4.54`) rejects the
+available credentials. The live proxy is authoritative. The Matrix checkout contains applied commits
 `2ba2e9d` (default switch) and `81c4250` (legacy blocking); its
 `litellm/config.yml` and `config.proposed.yml` are identical. Use live proxy
 metadata plus the actual mounted config on Thor when preparing a rebuild.
@@ -170,12 +174,17 @@ and Thor `.env` (for example, `BASALT_API_KEY=${BASALT_API_KEY}` in
 - [x] Basalt authentication is working through Thor LiteLLM: both current
       aliases returned 200 on both proxy endpoints on 2026-12-24 (the key value
       was not exposed).
-- [ ] Confirm the live copywriter fallback is `matrix-main`; the applied repo
-      config has that fallback, but no live fallback probe was performed.
+- [ ] Confirm the live copywriter fallback is `matrix-main`. Normal copywriter
+      requests returned 200 from the Ollama primary with zero attempted
+      fallbacks; that does not test failover. The repo config declares the
+      fallback, but `/fallback/matrix-copywriter` and `/router/settings` returned
+      401 with the available key. Verify in an approved failure window after
+      reviewing Thor's mounted config.
 - [ ] Resolve or explicitly accept the `matrix-main-fast` reasoning behavior:
-      one-token chat returned 200 on both endpoints, but zero-reasoning output
-      was not re-probed. Do not call it a verified zero-reasoning/fast alias
-      until that behavior is checked.
+      a default request emitted `reasoning_content` despite
+      `supports_reasoning: false`, while explicit `reasoning_effort: "none"`
+      returned zero reasoning tokens. Do not advertise a universal
+      zero-reasoning/fast contract until the desired behavior is chosen.
 - [ ] After the approved Thor rebuild, repeat `/v1/models`, `/model/info`, and
       chat probes for both current aliases; verify rates, auth, fallback, and
       reasoning usage before declaring the rebuild complete.

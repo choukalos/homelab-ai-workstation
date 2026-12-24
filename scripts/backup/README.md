@@ -20,13 +20,18 @@ Lego share "backup"
 
 Track 1 covers all of `data/media` plus ComfyUI input/output/user/config and
 `custom_nodes`. Track 2's manifest covers the production rollback, retained
-Basalt/Qwen4/GGUF packs, the live Ollama model store, and all ComfyUI model
-categories. Parent directories in the manifest ensure future downloads in those
-trees are picked up automatically.
+Basalt/Qwen4/GGUF **model packs**, the live Ollama model store, and all ComfyUI
+model categories. Parent directories in the manifest ensure future downloads
+in those trees are picked up automatically. The Basalt engine/runtime trees
+are not currently in the manifest; see the 2026-12-24 scope audit in
+`docs/matrix_backup.md` before expanding it.
 
-Temporary/runtime trees are not backup sources: ComfyUI `run/` and `temp/`,
-logs, Hugging Face caches, Ollama private keys/partial downloads, and the local
-`/home/chuck/workspace` scratch tree. The workspace has a separate daily
+Temporary/runtime trees are not backup sources: ComfyUI `run/` caches and
+`temp/`, logs, Hugging Face caches, Ollama private keys/partial downloads, and
+the local `/home/chuck/workspace` scratch tree. `run/media_jobs/` and
+`run/media_projects/` need a retention review because they can contain final
+deliverables as well as runtime state; do not back them up wholesale. The
+workspace has a separate daily
 30-day cleanup cron (`scripts/workspace-cleanup.sh`); it is distinct from the
 NAS `workspace` share used for canonical creative projects.
 
@@ -86,6 +91,12 @@ wrapper (below).
   means re-run or check CIFS mtime granularity).
 - Monthly restore drill (per the plan): pick one small file from a snapshot,
   `sha256sum` it against the live source.
+- **Dry-run caveat (found 2026-12-24):** the scripts' `--dry-run` still calls
+  `mkdir -p` for each destination, so it can create empty dated trees despite
+  its “nothing written” message. Use the privileged wrapper's read-only
+  `verify <src> <dest>` command for a true no-write comparison. Removing the
+  empty directories created by the audit was confirmed safe; fixing the script
+  and adding a regression test requires approval.
 - Locking: `flock` prevents overlapping runs of the same track.
 - Restore is **additive** (no `--delete`): it never removes live files that
   are absent from the snapshot.
@@ -168,11 +179,11 @@ Mitigations baked into the scripts:
   as the previous snapshot with identical size would be treated as unchanged.
   Negligible for weekly runs; if it ever matters, add `--checksum` to
   `sync_source` (full-read cost on the current model set).
-- **checkpoints (6 GB) are INCLUDED** in the model manifest (open item #2,
-  resolved safe-side 2026-09-26). Remove its manifest line to exclude.
-- **Plaintext on a LAN-only NAS** (open item #3, DROPPED 2026-09-27 —
-  accepted risk): if Lego ever becomes reachable off-LAN, switch Track 2 to
-  restic.
+- **checkpoints (6 GB) are INCLUDED** in the model manifest as a safe-side
+  decision from 2026-09-26. Remove its manifest line to exclude.
+- **Plaintext on a LAN-only NAS** was accepted as a risk on 2026-09-27. If Lego
+  ever becomes reachable off-LAN, revisit encryption/restic rather than
+  treating the current setup as an off-LAN backup.
 - The Inferact NVFP4 duplicate (25 GB) was a re-downloadable copy of the live
-  unsloth model; it was **deleted 2026-09-27** (open item #4, resolved) and
-  is not in any model snapshot taken after that date.
+  unsloth model; it was **deleted 2026-09-27** and is not in any model snapshot
+  taken after that date.

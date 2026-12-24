@@ -1,5 +1,9 @@
 # Backup Chain Plan — Lego → Athena (+ USB drives) and Lego data cleanup
 
+> **HISTORICAL / OUT OF SCOPE (2026-12-24):** This plan is not an active backup
+> checklist. The active scope is Matrix→Lego only; see `TODO.md` and
+> [`matrix_backup.md`](matrix_backup.md). Retained for historical reference.
+
 > Created: 2026-09-27
 > Status: **PLAN — pending Athena access + user decisions**
 > **Execution plan (human-readable, Phase 1/2 for the user + Phase 3 summary): [`nas_backup_plan.md`](../nas_backup_plan.md)** — this doc is the detailed reference (inventory, SMB quirks, options analysis).

@@ -6,7 +6,8 @@
 # 2 snapshots (current + previous model set for rollback).
 #
 # Usage: backup-models.sh [--dry-run]
-#   --dry-run: rsync no-op (still verifies setup, mount, and free space).
+#   --dry-run: rsync no-op (still verifies setup, mount, and free space; the
+#   current sync_source mkdir side effect is documented in backup/README.md).
 
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

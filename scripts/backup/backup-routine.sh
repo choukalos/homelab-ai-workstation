@@ -6,7 +6,9 @@
 #   data/comfyui/basedir/{input,output,user,config,custom_nodes}
 # Excluded by construction: ComfyUI run/temp (runtime/14-day retention),
 # data/logs, homelab repo (on GitHub), model caches (Track 2), and the
-# temporary /home/chuck/workspace tree (daily cleanup cron).
+# temporary /home/chuck/workspace tree (daily cleanup cron). run/media_jobs and
+# run/media_projects need a separate retention decision; do not add them here
+# wholesale because they contain caches and runtime state as well as artifacts.
 #
 # Snapshot: $BACKUP_ROOT/routine/YYYY-MM-DD/ (hardlink rotation, keep 4).
 # Usage: backup-routine.sh [--dry-run]

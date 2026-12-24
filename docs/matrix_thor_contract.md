@@ -75,10 +75,13 @@ Thor's `thor.litellm.config.yml` defines these aliases that route to Matrix:
 | `matrix-copywriter` | `ollama/gemma4:31b` → `http://matrix:11434` | Ollama port 11434 (GPU 1) | `daily`, `llms` — XOR-tenant with media-gpu1; configured fallback → `matrix-main` |
 
 > **Note (applied repo config reviewed 2026-12-24):** `matrix-copywriter` is
-> configured to fall back to `matrix-main`; `matrix-main` to
-> `studio-inkling-mini`. No live fallback probe was performed. The legacy
-> aliases are blocked at LiteLLM, not merely failing upstream with 401. The
-> removed `matrix-gemma4-moe` alias is not part of the live six-alias set.
+> declared to fall back to `matrix-main`; `matrix-main` to
+> `studio-inkling-mini`. A normal copywriter probe used `ollama/gemma4:31b`
+> with zero attempted fallbacks, so it did not verify failover. Admin
+> fallback/router reads returned 401 with the available key, and Thor's actual
+> mounted config remains unreviewed. The legacy aliases are blocked at LiteLLM,
+> not merely failing upstream with 401. The removed `matrix-gemma4-moe` alias
+> is not part of the live six-alias set.
 >
 > **Current primary rate contract (verified 2026-12-21):** both
 > `matrix-main` and `matrix-main-fast` use these live LiteLLM rates:
@@ -92,11 +95,12 @@ Thor's `thor.litellm.config.yml` defines these aliases that route to Matrix:
 >
 > Their upstream is `openai/nemochonk-95b-mxfp4` at
 > `http://matrix:8000/v1` with `api_key: "os.environ/BASALT_API_KEY"`.
-> `matrix-main-fast` returned 200 on both proxy endpoints on 2026-12-24, but
-> its zero-reasoning behavior was not re-probed; see
-> `docs/basalt_daily_swap_runbook.md` step 5 before treating it as a verified
-> zero-reasoning alias. The actual Thor mounted config must still be checked
-> before a consumer rebuild.
+> On 2026-12-24, a default `matrix-main-fast` chat returned
+> `reasoning_content` despite `supports_reasoning: false`; an explicit
+> `reasoning_effort: "none"` request returned zero reasoning tokens. The desired
+> alias contract is still an open decision; see
+> `docs/basalt_daily_swap_runbook.md` step 5. The actual Thor mounted config
+> must still be checked before a consumer rebuild.
 
 ### Critical Rule: The Primary Endpoint Is Stable
 
@@ -167,16 +171,16 @@ Timeout: 5s
 ### Primary model (port 8000) is Down
 
 - **Cause:** Mode switch (Basalt unit or vLLM restart), manual stop, or crash
-- **Thor impact:** `matrix-main` (and legacy `matrix-coder`) fail after `num_retries: 2` (~3-6 seconds)
-- **Client sees:** HTTP 503/504 from LiteLLM
-- **Thor behavior:** No automatic failover. The alias remains configured; errors propagate to the client.
-- **Recovery:** Operator restores the appropriate primary (`basalt-daily` for `main`, qwen38 for `daily`); the alias recovers when the authenticated health check passes.
+- **Thor impact:** `matrix-main` and `matrix-main-fast` fail after `num_retries: 2` (~3-6 seconds) unless a configured router fallback handles the error.
+- **Client sees:** HTTP 503/504 from LiteLLM when no fallback succeeds.
+- **Thor behavior:** the repo declares `matrix-main → studio-inkling-mini`, but live failover has not been verified; without a successful fallback, errors propagate to the client.
+- **Recovery:** operator restores the appropriate primary (`basalt-daily` for `main`, qwen38 for `daily`); the alias recovers when the authenticated health check passes.
 
 ### Ollama (port 11434) is Down
 
 - **Cause:** Crash or manual stop
-- **Thor impact:** `matrix-gemma4-moe` and `embeddings` aliases fail after retries
-- **Client sees:** HTTP 503/504 from LiteLLM
+- **Thor impact:** `matrix-copywriter` and `embeddings` aliases fail after retries unless a configured fallback handles the copywriter error.
+- **Client sees:** HTTP 503/504 from LiteLLM when no fallback succeeds.
 - **Recovery:** Ollama container has `restart: unless-stopped`; auto-recovers unless explicitly stopped.
 
 ### Primary model and Ollama Down
@@ -208,8 +212,8 @@ Mode switches are **operator-initiated on Matrix**. Thor is NOT notified in adva
 
 | Transition | Duration | Impact on Thor |
 |---|---|---|
-| `daily` → `qwen-coder` | ~2-5 min | `matrix-gemma4-moe` offline during/after; `matrix-coder` briefly down during restart |
-| `daily` → `experiment` | ~2-5 min | `matrix-coder` alias works but points to a different model temporarily |
+| `daily` → `qwen-coder` | ~2-5 min | `matrix-copywriter`/Ollama may be offline during/after; legacy `matrix-coder` is blocked |
+| `daily` → `experiment` | ~2-5 min | the experiment changes the served model; legacy `matrix-coder` remains blocked |
 | `daily` → `llms` | ~0 min | No change (same as daily) |
 
 **Thor should expect brief outages (~30 sec) for any mode switch that involves restarting
@@ -264,7 +268,7 @@ curl -s http://localhost:11434                 # Ollama
 
 | Action | Notes |
 |---|---|
-| Read Matrix endpoints for inference | Via LiteLLM aliases (`matrix-main`, `matrix-gemma4-moe`, `embeddings`; legacy `matrix-coder` after auth cleanup) |
+| Read Matrix endpoints for inference | Via LiteLLM aliases (`matrix-main`, `matrix-main-fast`, `matrix-copywriter`, `embeddings`; legacy aliases are blocked) |
 | Scrape metrics from ports 9100 and 9400 | Prometheus scraping for dashboards |
 | Health-check ports 8000 and 11434 | To detect availability changes |
 | Log Matrix service outages | For alerting and incident tracking |

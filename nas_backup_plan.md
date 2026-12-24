@@ -1,5 +1,10 @@
 # NAS Backup Plan — Lego → Athena → USB drives
 
+> **HISTORICAL / OUT OF SCOPE (2026-12-24):** This Athena/USB plan was not
+> executed and is not part of the active Matrix→Lego backup TODO. Preserved for
+> historical reference only. Current scope and audit:
+> [`docs/matrix_backup.md`](docs/matrix_backup.md).
+
 > Created: 2026-09-27 · Updated: 2026-09-27 — **Hyper Backup dropped** (user decision): plain
 > rsync mirror only, no versioned store.
 > Status: **waiting on Athena power-on** (192.168.5.110) + USB drive size confirmation

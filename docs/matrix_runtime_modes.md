@@ -30,9 +30,11 @@ containers. Modes that don't list the media stack **stop it** (converge-to-targe
 `docker compose -f compose/comfyui.yml --profile image up -d`.
 
 Port 8000 is the stable primary endpoint. Thor's current `matrix-main` /
-`matrix-main-fast` aliases target the Basalt daily; the legacy `matrix-coder` /
-`matrix-coder-fast` aliases target the same port for rollback and need Thor-side
-authentication review before use against Basalt.
+`matrix-main-fast` aliases target the Basalt daily. The legacy `matrix-coder` /
+`matrix-coder-fast` aliases are currently blocked; reviving either requires an
+unblocked LiteLLM config and upstream re-homing for the selected rollback model.
+The mode-specific alias names in the historical sections below are not live
+alias guidance.
 
 ---
 
@@ -71,7 +73,10 @@ authentication review before use against Basalt.
 - `OLLAMA_KEEP_ALIVE` = 5m (secondary models release VRAM when idle)
 - Models loaded on demand; gemma4:26b loads when first requested
 
-**LiteLLM aliases valid:** `matrix-coder`, `matrix-gemma4-moe`, `embeddings`
+**Historical rollback alias note (2026-12-24):** the old `matrix-coder` and
+`matrix-gemma4-moe` names are blocked/removed in the live proxy. Current live
+aliases are `matrix-main`, `matrix-main-fast`, `matrix-copywriter`, and
+`embeddings`; rollback requires matching the primary config before use.
 
 **Startup (rebuild after reboot):**
 ```bash
@@ -111,8 +116,9 @@ curl -s http://localhost:9400/metrics | head -1 # dcgm-exporter
 - The media stack (ComfyUI) is not part of this mode — if it's running it keeps running;
   a switch *from* a mode that lists it will stop it (see How Modes Work)
 
-**LiteLLM aliases valid:** `matrix-coder`, `embeddings`
-**Aliases offline:** `matrix-gemma4-moe` (gemma4 unloaded from Ollama)
+**Historical rollback alias note:** current live aliases are `matrix-main`,
+`matrix-main-fast`, `matrix-copywriter`, and `embeddings`; legacy `matrix-coder`
+is blocked. With copywriter unloaded, `matrix-copywriter` is offline.
 
 **Startup:**
 ```bash
@@ -143,7 +149,9 @@ and gemma4:26b loaded in Ollama.
 **Switch:** `model-manager mode switch --yes legacy-daily` (~3 min; vLLM swap + gemma4 load).
 **Verified:** Phase 4 drill 2026-11-21 (`state/phase4_drill_20261121.log`) — 187 s to the
 partial config (max_model_len 196608, GPU 0 56.2 GB), 147 s back, media stack restored in ~15 s.
-Transparent to clients: the LiteLLM alias `matrix-coder` serves `qwen38-27b` either way.
+Historical note: before the Basalt promotion, the LiteLLM alias `matrix-coder`
+served `qwen38-27b` either way. That alias is blocked now; a rollback requires
+an unblocked, re-homed primary config.
 
 ---
 
@@ -174,10 +182,10 @@ Transparent to clients: the LiteLLM alias `matrix-coder` serves `qwen38-27b` eit
 **Note:** This is essentially the same as `daily` mode. The distinction is semantic:
 in `llms` mode you're actively using both models together.
 
-**LiteLLM aliases valid:** `matrix-coder`, `matrix-gemma4-moe`, `embeddings`
-
-**Current production state as of 2026-11-21: `qwen-coder`** (daily's vLLM config, copywriter
-on-demand on GPU 1, media stack running).
+**Historical rollback alias note:** the old `matrix-coder` and
+`matrix-gemma4-moe` names are not live aliases. Current production is `main`
+(Basalt/NemoChonk); this section is a retained mode description, not a current
+state report.
 
 ---
 
@@ -255,9 +263,9 @@ upscale). Idle cost ~0.7 GB — safe to leave running.
 |---|---|---|---|
 | `main` | Basalt daily (native unit) | Basalt `matrix-main` + GPU 1 tenants | current production |
 | `daily` | qwen38 vLLM (legacy) | qwen38 vLLM + GPU 1 tenants | legacy rollback |
-| `qwen-coder` | Ollama gemma4 (unload) | vLLM @ 0.95/seqs5/256K | gemma4-moe offline |
-| `legacy-daily` | vLLM (swap to 0.75/seqs3/192K) | vLLM partial + gemma4:26b | coder → partial (same served name) |
-| `llms` | (same as daily) | (same as daily) | all valid |
+| `qwen-coder` | Ollama gemma4 (unload) | vLLM @ 0.95/seqs5/256K | `matrix-copywriter` offline; legacy aliases blocked |
+| `legacy-daily` | vLLM (swap to 0.75/seqs3/192K) | vLLM partial + gemma4:26b | rollback primary requires re-homed config |
+| `llms` | (same as daily) | (same as daily) | rollback alias config requires review |
 | `experiment` | current primary stops; vLLM or native Basalt candidate | candidate on primary slot | primary alias points to candidate; review Thor auth |
 
 (Image generation is not a mode — see the section above.)

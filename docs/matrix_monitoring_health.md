@@ -218,7 +218,7 @@ Plain text file containing the active mode name (`daily`, `qwen-coder`,
 
 ```bash
 cat /home/chuck/homelab/state/current_mode
-# → daily
+# → main (current Basalt/NemoChonk deployment)
 ```
 
 ### Active Profiles
@@ -229,7 +229,9 @@ Space-separated list of profile names currently running.
 
 ```bash
 cat /home/chuck/homelab/state/active_profiles
-# → matrix-coder matrix-gemma4-moe embeddings
+# Profile names vary by mode; live LiteLLM aliases are listed separately in the
+# Thor contract. Current aliases include matrix-main, matrix-main-fast,
+# matrix-copywriter, and embeddings; legacy aliases are blocked.
 ```
 
 ### Switch Log
@@ -260,7 +262,7 @@ The previous mode, written *before* a switch begins (guarantees valid rollback t
 nvidia-smi --query-gpu=name,temperature.gpu,memory.used,memory.total,utilization.gpu,power.draw --format=csv,noheader
 ```
 
-**Current typical output (daily mode):**
+**Historical example output (pre-Basalt daily mode; not a live measurement):**
 ```
 NVIDIA RTX PRO 5000 72GB Blackwell, 84, 56575 MiB, 73415 MiB, 92 %, 300.63 W
 ```
@@ -279,8 +281,9 @@ NVIDIA RTX PRO 5000 72GB Blackwell, 84, 56575 MiB, 73415 MiB, 92 %, 300.63 W
 > bumped to 0.95 util on **GPU 0**. Current per-GPU budgets:
 > `docs/matrix_runtime_modes.md` (VRAM Budget section).
 
-> ComfyUI runs at a `--reserve-vram 60` cap (~12 GB; 9.3–14.4 GB measured peaks).
-> Idle cost ~0.7 GB — safe to leave running alongside vLLM in any mode.
+> Current ComfyUI media runs with GPU-1 device pinning and no `--reserve-vram`.
+> The old `--reserve-vram 60` cap is historical. GPU-1 memory remains the
+> media/copywriter XOR budget documented in `matrix_runtime_modes.md`.
 
 ### VRAM Warning Thresholds
 
@@ -303,14 +306,16 @@ use this sanitized view — no admin ports or sensitive paths:
 # Output: JSON suitable for external status pages
 
 cat /home/chuck/homelab/state/current_mode 2>/dev/null || echo "unknown"
+# Current mode on 2026-12-24: main (Basalt/NemoChonk)
 ```
 
-**Portal-friendly JSON (future model-manager `status` command):**
+**Portal-friendly JSON shape (illustrative, not a live measurement; updated
+for the 2026-12-24 Basalt deployment):**
 
 ```json
 {
   "appliance": "Matrix",
-  "mode": "daily",
+  "mode": "main",
   "gpu": {
     "name": "NVIDIA RTX PRO 5000 72GB Blackwell",
     "temperature_c": 84,
@@ -319,8 +324,9 @@ cat /home/chuck/homelab/state/current_mode 2>/dev/null || echo "unknown"
     "utilization_pct": 100
   },
   "services": {
-    "matrix-coder": { "status": "up", "port": 8000, "model": "qwen38-27b" },
-    "matrix-gemma4-moe": { "status": "up", "port": 11434, "model": "gemma4:26b" },
+    "matrix-main": { "status": "up", "port": 8000, "model": "nemochonk-95b-mxfp4" },
+    "matrix-main-fast": { "status": "up", "port": 8000, "model": "nemochonk-95b-mxfp4" },
+    "matrix-copywriter": { "status": "up", "port": 11434, "model": "gemma4:31b" },
     "embeddings": { "status": "up", "port": 11434, "model": "nomic-embed-text" }
   },
   "disk": {

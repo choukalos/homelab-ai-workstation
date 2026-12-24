@@ -1,9 +1,10 @@
 # Matrix Backup — `/home/chuck/data` → Lego NAS
 
-**Status: LIVE (2026-09-27).** Both tracks running: weekly routine snapshots
-(cron Sun 03:00, keep 4) and on-demand model snapshots (keep 2), all
-post-run-verified. Operational details (setup, commands, CIFS quirks,
-privileged rsync wrapper) live in
+**Status: LIVE (2026-09-27); audited again 2026-12-24.** Both tracks are
+running: weekly routine snapshots (cron Sun 03:00, keep 4) and on-demand model
+snapshots (keep 2), all post-run-verified. The 2026-12-24 audit added a scope
+gap review; no backup content was changed. Operational details (setup,
+commands, CIFS quirks, privileged rsync wrapper) live in
 [`scripts/backup/README.md`](../scripts/backup/README.md) — this doc is the
 design rationale, scope decisions, and incident history.
 
@@ -25,12 +26,11 @@ design rationale, scope decisions, and incident history.
   `~/.smbcredentials`, same automount pattern; setup:
   `scripts/m1_workspace_mount.sh`). It hosts the **canonical creative
   project store** at `creative-studio/projects/` (the media-pipeline
-  `CREATIVE_STORE_ROOT`). **Note for the backup chain:** the old
-  backup-share mirror `/mnt/lego/media_projects/` (the Films B1 append-only
-  project mirror) is a **stale legacy copy** as of 2026-11-29 — the pipeline
-  no longer writes it; the live store is on the workspace share. The old
-  directory is left in place (the chain may still replicate it) until the
-  backup config is updated.
+  `CREATIVE_STORE_ROOT`). The old backup-share mirror
+  `/mnt/lego/media_projects/` is a **stale legacy copy** as of 2026-11-29;
+  the pipeline no longer writes it. The canonical workspace store is on Lego
+  itself, not in either Matrix snapshot track, and this audit did not verify a
+  second copy of that store.
 
 ### Tool: rsync over the CIFS mount (not restic/borg)
 
@@ -67,10 +67,14 @@ again. Full security model: `scripts/backup/README.md` → "Privileged rsync".
 | `data/media/` | ~264 MB | projects, generated media, and audio deliverables |
 | `data/comfyui/basedir/{input,output,user,config,custom_nodes}` | ~4 GB | inputs/outputs/settings/workflows/DB and custom workflow nodes |
 
-Excluded (decisions): `data/comfyui/run/` and `basedir/temp/` (runtime/14-day
-retention), `data/logs/`, the homelab repo (already on GitHub), model weights
-(Track 2), and `/home/chuck/workspace` (temporary local scratch). Cost: a few
-GB on the first expanded run, then only the weekly delta.
+Excluded (decisions): most of `data/comfyui/run/` and `basedir/temp/`
+(runtime/14-day retention), `data/logs/`, the homelab repo (already on
+GitHub), model weights (Track 2), and `/home/chuck/workspace` (temporary local
+scratch). `run/media_jobs/` and `run/media_projects/` are a retention-review
+exception: they contain potentially durable final artifacts, but also runtime
+state. Selected deliverables should be promoted to `data/media/` or given a
+separate approved scope rather than backing up the whole run tree. Cost: a
+few GB on the first expanded run, then only the weekly delta.
 
 ### Track 2 — durable model-weight set, on-demand (keep 2)
 
@@ -98,10 +102,12 @@ provides conservative headroom. Retention remains the last 2 model snapshots.
 
 **Excluded / temporary:** the re-downloadable Hugging Face cache
 (`data/huggingface/` and non-manifest hub entries), top-level Ollama private
-keys and partial downloads, ComfyUI `run/` and `temp/`, logs, and the local
-`/home/chuck/workspace` scratch tree. The local workspace is cleaned by the
-daily `scripts/workspace-cleanup.sh` cron after 30 days; it is distinct from
-the NAS `workspace` share used for canonical creative projects.
+keys and partial downloads, ComfyUI `run/` caches/virtualenvs and `temp/`,
+logs, and the local `/home/chuck/workspace` scratch tree. The Basalt engine
+and runtime directories are also outside the current Track 2 manifest; see
+the audit below. The local workspace is cleaned by the daily
+`scripts/workspace-cleanup.sh` cron after 30 days; it is distinct from the
+NAS `workspace` share used for canonical creative projects.
 
 ## Verification
 
@@ -113,6 +119,40 @@ the NAS `workspace` share used for canonical creative projects.
 - Monthly: restore drill — pull one small file from a snapshot,
   sha256-compare against source. (Done 2026-09-26 and 2026-09-27: MD5 match
   on routine + models spot-checks, incl. a 3.5 GB safetensors file.)
+- **2026-12-24 audit:** the read-only privileged `verify` command against the
+  2026-12-22 snapshots reported `changed_lines=0` for all six routine sources
+  and all eight model manifest sources. SHA-256 spot checks matched for
+  `media/audio/style_refs_pd/PROVENANCE.md` (routine) and
+  `models/basalt/models/SHA256SUMS` (models). These checks cover the existing
+  tracks; they do not prove coverage of the exclusions below.
+- **Dry-run issue found and contained:** the backup scripts' own `--dry-run`
+  exits 0 but `sync_source` still calls `mkdir -p`, creating empty destination
+  directories despite the “nothing written” message. The two empty 2026-12-24
+  trees created by the audit were confirmed to contain no files/symlinks and
+  were removed. The read-only `verify` results above are the valid comparison;
+  a code fix and regression test for dry-run destination creation remain
+  approval-gated.
+
+### 2026-12-24 uncovered-data review
+
+| Area | Approximate size | Classification / remaining action |
+|---|---:|---|
+| `data/models/basalt/basalt-v0.10.0-linux-x64/` | 338 MB | Basalt runtime needed for the current deployment; not in Track 2. Approve adding the runtime or explicitly accept re-download/rebuild. |
+| `data/models/basalt/basalt-v0.9.0-linux-x64/` + v0.9.0 archive | 253 MB + 97 MB | Retained rollback runtime; currently uncovered. Decide whether to include with the Basalt runtime scope. |
+| `data/models/basalt/cuda-libs/` | 532 MB | Runtime dependency bundle; currently uncovered. Include only with an approved runtime scope or document re-download/rebuild. |
+| `data/comfyui/run/media_jobs/` | 7.5 GB | Contains job state and potentially final M4B/MP4 artifacts; not all durable. Review and promote selected deliverables or define a narrow backup. |
+| `data/comfyui/run/media_projects/` | 824 MB | Legacy/local project records and caches; canonical projects live on the NAS workspace share. Confirm whether any local records are still needed. |
+| `data/comfyui/run/venvs`, `uv_cache`, `venv`, `ACE-Step-1.5` | about 62 GB combined | Re-buildable runtime/cache data; intentionally excluded. |
+| HF Lorbus Qwen3.6 cache | 17.7 GB | Retired/re-downloadable model cache, not a durable original; no backup expansion recommended without an explicit offline-retention decision. |
+| Ollama top-level blobs | 8.9 GB across 17 files | Partial downloads, not completed model blobs; intentionally excluded. |
+| `data/models/llama-bin/` | 1.8 GB | Re-downloadable runtime binaries; currently uncovered. Include only if rollback requires an offline copy. |
+
+The remaining Lego-only backup decisions are therefore the Basalt
+engine/runtime scope, the media-job retention decision, and any explicit
+offline-retention choice for otherwise re-downloadable data. Do not add the
+large cache/run trees wholesale. The canonical NAS `workspace` creative store
+also needs a separate Lego-side protection decision if a second copy is
+required; it is not covered by these Matrix→Lego tracks.
 
 ## Decisions
 
@@ -123,7 +163,7 @@ the NAS `workspace` share used for canonical creative projects.
 | Inferact NVFP4 duplicate (25 GB) | **DELETED** — re-downloadable copy of the live unsloth model. Safety checks before delete: live model confirmed as the unsloth copy three ways (process args, `docker inspect`, vLLM API root field), no open fds, unsloth copy verified intact + vLLM healthy after. Note was added to `models/profiles/experiment-qwen38-27b-nvfp4.yaml` (removed in the 2026-09-27 cleanup; this doc is the record) | 2026-09-27 |
 | uid-1024 0600 files breaking the routine run | **Privileged rsync wrapper** (root rsync via scoped sudoers rule) + chown of the two files. The two files are the Qwen-Image-2512 infographic workflow — a media-pipeline reference intentionally kept during the 2026-08-28 legacy cleanup (`docs/matrix_comfyui_media_api.md`), so worth backing up | 2026-09-27 |
 | static `/etc/hosts` entry | Not needed — `lego.local` resolves via DNS | 2026-09-27 |
-| experiment cleanup | Dropped experiments 3 & 6 (old models; Flash-Next is the next candidate); removed round-1/Qwen3.8-round artifacts (9 compose files, 9 profiles, 7 containers) + ~88 GB re-downloadable weights (gemma-4-31b-it 59 GB, Qwen3.8-27B-FP8 29 GB, Qwen3-Next-80B 16 MB, 88plug W8A16 refs). Kept: Lorbus INT4 18 GB (live `qwen-long` mode), cyankiwi gemma-4-26B AWQ 17 GB (live Ollama), unsloth NVFP4 22 GB (daily driver) | 2026-09-27 |
+| experiment cleanup | Historical cleanup is complete. Current retained packs, retired models, and the Basalt/NemoChonk deployment are recorded in `EXPERIMENTS_RESULTS.md`; re-downloadable caches and partial downloads are not backup sources. | 2026-12-24 |
 
 ## History / incidents
 

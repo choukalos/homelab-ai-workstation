@@ -5,7 +5,9 @@
 #
 # 2026-12-22 refresh: adds the Basalt packs, retained Qwen4/GGUF experiments,
 # the live Ollama model store, and all ComfyUI model categories. Excludes
-# runtime/temp data, caches, private keys, and partial downloads.
+# runtime/temp data, caches, private keys, and partial downloads. Basalt
+# engine/runtime directories are outside this manifest; see docs/matrix_backup.md
+# for the 2026-12-24 scope audit before adding them.
 #
 # Existing production rollback: unsloth Qwen3.8-27B-NVFP4.
 /home/chuck/data/models/hub/models--unsloth--Qwen3.8-27B-NVFP4
