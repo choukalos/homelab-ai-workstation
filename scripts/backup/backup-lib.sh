@@ -120,6 +120,13 @@ snapshot_path() { # $1=snap_root $2=date-or-empty
   printf '%s/%s\n' "$1" "$2"
 }
 
+# CIFS rounds directory mtimes to 100 ns, so rsync can report ".d..t......"
+# for an unchanged directory even when every file matches. Ignore only that
+# metadata-only class; file, content, and deletion entries still count.
+count_backup_changes() { # $1=itemized rsync output file
+  awk '!/^\.d\.\.t\.+[[:space:]]/ { n++ } END { print n + 0 }' "$1"
+}
+
 # Rsync one source into the snapshot, mirroring its path under DATA_ROOT.
 # $4 = dry-run (0/1). With --link-dest, unchanged files become hardlinks to
 # the previous snapshot (zero extra disk); changed/new files take real space.
@@ -185,7 +192,7 @@ sync_source() { # $1=src $2=dest_root $3=prev_root_or_empty $4=dry_run
       rm -f "$out"
       return "$rc"
     fi
-    n=$(wc -l <"$out")
+    n=$(count_backup_changes "$out")
     rm -f "$out"
     DRY_RUN_TOTAL=$(( ${DRY_RUN_TOTAL:-0} + n ))
     log "dry-run verify $src -> ${prevsub:-$dest}: changed_lines=$n"
@@ -235,7 +242,7 @@ verify_snapshot() { # $1=dest_root $2...=sources
       rm -f "$out"
       return "$rc"
     fi
-    n=$(wc -l <"$out")
+    n=$(count_backup_changes "$out")
     rm -f "$out"
     total=$((total + n))
     log "verify $rel: changed_lines=$n"

@@ -38,6 +38,10 @@ lines="${MOCK_BACKUP_LINES:-0}"
 for ((i=0; i<lines; i++)); do
   printf '>f.itemized-change %s\n' "$i"
 done
+dir_lines="${MOCK_DIR_TIME_LINES:-0}"
+for ((i=0; i<dir_lines; i++)); do
+  printf '.d..t...... dir%s/\n' "$i"
+done
 exit "${MOCK_RC:-0}"
 EOF
 chmod +x "$RSYNC_PRIV"
@@ -125,15 +129,19 @@ if grep -q -- '--link-dest' "$MOCK_CALLS"; then
 fi
 [[ -d "$TMP/real-dest" ]] || fail "real file run did not create its parent"
 
-# Verification passes at zero and fails on itemized differences.
+# Verification passes at zero and fails on itemized differences. CIFS
+# directory timestamp rounding is metadata-only and must not fail a run.
 export MOCK_VERIFY_LINES=0
+export MOCK_DIR_TIME_LINES=3
 if ! verify_snapshot "$TMP/real-dest" "$DATA_ROOT/dir"; then
-  fail "zero-change verification failed"
+  fail "directory timestamp-only differences failed verification"
 fi
 export MOCK_VERIFY_LINES=2
+export MOCK_DIR_TIME_LINES=2
 if verify_snapshot "$TMP/real-dest" "$DATA_ROOT/dir"; then
   fail "nonzero-change verification unexpectedly passed"
 fi
+export MOCK_DIR_TIME_LINES=0
 
 # Real rsync smoke checks for the command semantics used by the wrapper. The
 # directory case handles a missing destination; the file case works when its

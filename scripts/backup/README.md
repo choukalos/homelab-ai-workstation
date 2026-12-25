@@ -83,13 +83,15 @@ wrapper (below).
 ./backup-routine.sh                 # weekly (cron Sun 03:00); manual OK
 ./backup-models.sh                  # on-demand, monthly max
 ./backup-restore.sh routine         # dry-run: newest routine snapshot
-./backup-restore.sh models 2026-09-27 --apply   # real restore
+./backup-restore.sh models 2026-12-25 --apply   # real restore
 ```
 
 - Logs: `~/.local/state/backup/backup.log` (every run), `cron.log` (cron).
 - Every run logs: free-space check, per-source rsync, a **post-run verify**,
   then pruning. Verification uses forced dry-run rsync with `--itemize-changes`;
   any mismatch fails the run and leaves all older snapshots untouched.
+  Directory-only `.d..t` records caused by CIFS timestamp rounding are ignored;
+  file/content/deletion changes still fail verification.
 - `--dry-run` creates no destination directories or files and logs per-source
   plus total `changed_lines`. It compares with the latest existing snapshot;
   with no snapshot, it previews a new set without writing. For a new regular-file
@@ -98,16 +100,15 @@ wrapper (below).
 - Monthly restore drill: use a temporary local restore target, never overwrite
   live data, and `sha256sum` a small file against the source. Run the mocked
   regression suite with `./test_backup_lib.sh`.
-- **Deployment status (2026-12-24):** the corrected root-owned wrapper is
+- **Deployment status (2026-12-25):** the corrected root-owned wrapper is
   installed at `/usr/local/sbin/lego-backup-rsync`, matches the repo, and
-  reports `lego-backup-rsync-2`. The preflight fails closed for an old or
-  unknown wrapper. A live no-write model dry-run passed after the full
-  previous-snapshot path fix.
-- **Retention:** current settings are `ROUTINE_KEEP=4` and `MODELS_KEEP=2`.
-  Chuck is clarifying whether “one copy” means one model set or one retained
-  snapshot and whether routine retention should be 2 or remain 4. No pruning
-  has been run; changing model retention to `1` prunes older snapshots after
-  a successful verify.
+  reports `lego-backup-rsync-2`. The `2026-12-25` model snapshot passed
+  post-run verification; `2026-09-27` was pruned only after that pass. A
+  temporary `/tmp` restore drill matched SHA-256 and left the live source
+  unchanged.
+- **Retention:** confirmed by Chuck on 2026-12-25 as `ROUTINE_KEEP=4` and
+  `MODELS_KEEP=2`. Current model snapshots are `2026-12-22` and `2026-12-25`;
+  routine retention remains 4.
 - Locking: `flock` prevents overlapping runs of the same track.
 - Restore is **additive** (no `--delete`): it never removes live files that
   are absent from the snapshot.

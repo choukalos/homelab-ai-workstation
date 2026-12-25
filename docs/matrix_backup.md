@@ -1,9 +1,10 @@
 # Matrix Backup — `/home/chuck/data` → Lego NAS
 
-**Status: LIVE (2026-09-27); audited again 2026-12-24.** Both tracks are
-running: weekly routine snapshots (cron Sun 03:00, keep 4) and on-demand model
-snapshots (keep 2), all post-run-verified. The 2026-12-24 audit added a scope
-gap review; no backup content was changed. Operational details (setup,
+**Status: LIVE (2026-09-27); audited 2026-12-24; model snapshot refreshed
+and verified 2026-12-25.** Both tracks are running: weekly routine snapshots
+(cron Sun 03:00, keep 4) and on-demand model snapshots (keep 2), all
+post-run-verified. The 2026-12-24 audit added a scope gap review; the
+2026-12-25 run added the approved Basalt entries and verified the new snapshot. Operational details (setup,
 commands, CIFS quirks, privileged rsync wrapper) live in
 [`scripts/backup/README.md`](../scripts/backup/README.md) — this doc is the
 design rationale, scope decisions, and incident history.
@@ -105,8 +106,9 @@ file sources do not use directory `--link-dest` optimization. The source is
 approximately 700 GB before HF-hub snapshot symlinks are dereferenced; rsync
 `-L` can make the NAS footprint larger because CIFS cannot store those
 symlinks. `MODELS_MIN_FREE_GB=1000` provides conservative headroom. Retention
-remains the last 2 model snapshots pending Chuck's clarification of “one
-copy”; changing to 1 will prune the previous snapshot after a successful verify.
+is confirmed as the last 2 model snapshots (`MODELS_KEEP=2`), with routine
+retention unchanged at 4 (`ROUTINE_KEEP=4`), per Chuck on 2026-12-25. The
+current model snapshots are `2026-12-22` and `2026-12-25`.
 
 **Excluded / temporary:** the re-downloadable Hugging Face cache
 (`data/huggingface/` and non-manifest hub entries), top-level Ollama private
@@ -126,6 +128,8 @@ separate backup path. The local workspace is cleaned by the daily
 - Post-run verify uses a **forced** rsync dry-run with `--itemize-changes`.
   Any mismatch fails the run; pruning happens only after a zero-change verify,
   so a bad new snapshot cannot cause older snapshots to be deleted.
+  Directory-only `.d..t` records caused by CIFS nanosecond rounding are
+  ignored; any file/content/deletion mismatch still fails the run.
 - `--dry-run` creates no destination directories or files and reports
   per-source and total `changed_lines`. It compares with the latest existing
   snapshot, or previews a new set when no snapshot exists.
@@ -146,7 +150,7 @@ separate backup path. The local workspace is cleaned by the daily
   corrected dry-run compared against `models/2026-12-22`, reported zero changes
   for existing sources, and left the new destination absent.
 
-### 2026-12-24 scope decisions and implementation status
+### 2026-12-24 scope decisions and 2026-12-25 closeout
 
 | Area | Decision / status |
 |---|---|
@@ -158,11 +162,10 @@ separate backup path. The local workspace is cleaned by the daily
 | HF caches, Ollama partials, runtime caches/virtualenvs, logs | **EXCLUDED** as re-downloadable/runtime data. |
 | `data/models/basalt/start-basalt.sh` | **EXCLUDED** external symlink; its source is versioned in the homelab Git repo. |
 
-The corrected root-owned wrapper is installed. The remaining operator steps
-are to confirm whether “one copy” means one current model set or one retained
-snapshot (`MODELS_KEEP=1` would prune the previous snapshot), confirm the
-routine retention setting, run a fresh verified model backup, and perform a
-temporary-target restore drill outside the live data root.
+The corrected root-owned wrapper is installed. Chuck confirmed
+`ROUTINE_KEEP=4` and `MODELS_KEEP=2` on 2026-12-25. The `2026-12-25` model
+snapshot passed post-run verification and a temporary-target restore drill;
+the older `2026-09-27` snapshot was pruned only after verification.
 
 ## Decisions
 
@@ -195,3 +198,12 @@ temporary-target restore drill outside the live data root.
   + verified (post-run verify PASS, MD5 match on both files, per-source file
   counts match). The failure only cost those two files — `config` was never
   rsynced but is an empty dir.
+- **2026-12-25** — the first real model run created `models/2026-12-25` but
+  verification counted 46 CIFS directory-mtime-only records and correctly
+  stopped before pruning. The verifier now ignores only `.d..t` directory-time
+  records; regression tests cover the distinction. The rerun passed all 12
+  sources with zero content changes, then pruned `2026-09-27`. Retained model
+  snapshots are `2026-12-22` and `2026-12-25`. A temporary `/tmp` restore
+  drill restored `models/basalt/models/SHA256SUMS`, matched SHA-256
+  `86790244753ccf7d8e9e1017575ce3294ee66c96802835e557415ce9a5540a15`, and
+  left the live source unchanged.

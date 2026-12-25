@@ -38,17 +38,13 @@ dry-run, forced dry-run verification, itemized counts, and verify-before-prune
 logic.
 The earlier zero-line verifier output was invalid and must not be relied on;
 see `docs/matrix_backup.md`. The corrected wrapper is installed and matches the
-repo. A live no-write model dry-run passed against the full 2026-12-22 snapshot
-path; existing sources reported zero changes and only the new Basalt entries
-were pending.
+repo. Retention is confirmed as `ROUTINE_KEEP=4` and `MODELS_KEEP=2`. The
+`2026-12-25` model snapshot passed post-run verification; `2026-09-27` was
+pruned only after that pass, leaving `2026-12-22` and `2026-12-25`. A
+temporary-target restore drill matched SHA-256 and left the live source
+unchanged. The verifier now ignores only CIFS directory-time (`.d..t`) records;
+file/content/deletion differences still fail.
 
-- [ ] **Confirm retention interpretation:** current settings are
-      `ROUTINE_KEEP=4` and `MODELS_KEEP=2`. Does “one copy” mean one model
-      snapshot (`MODELS_KEEP=1`) or one model pack in the manifest, and should
-      routine retention be 2 or remain 4? Pruning has not been run.
-- [ ] **Create and verify a recent Lego model snapshot** after the retention
-      decision, then perform a temporary-target restore drill outside
-      `/home/chuck/data`.
 - [ ] Optional operator cleanup on Lego: keep/delete decisions for the old
       machine-backup directories and recycle contents. This is not a blocker
       for the Matrix→Lego snapshots; `#recycle` remains excluded.
