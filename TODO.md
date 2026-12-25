@@ -45,9 +45,9 @@ temporary-target restore drill matched SHA-256 and left the live source
 unchanged. The verifier now ignores only CIFS directory-time (`.d..t`) records;
 file/content/deletion differences still fail.
 
-- [ ] Optional operator cleanup on Lego: keep/delete decisions for the old
-      machine-backup directories and recycle contents. This is not a blocker
-      for the Matrix→Lego snapshots; `#recycle` remains excluded.
+Old Lego machine-backup directories and recycle contents are out of scope per
+Chuck's 2026-12-25 decision; the owner retains those files. Do not delete them
+as part of Matrix backup work.
 - [ ] Continue the normal weekly/on-demand snapshot schedule and monthly
       restore drill. Routine operation is documented in
       `scripts/backup/README.md`.
